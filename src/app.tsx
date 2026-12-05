@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { loadOffline } from './lib/offline'
 import { engine } from './player/engine'
 import { usePlayerField } from './player/use-player'
 import { MiniPlayer, NowPlaying, Stage } from './player/widgets'
@@ -54,6 +55,7 @@ function Shell() {
 
   useEffect(() => {
     engine.warmup()
+    void loadOffline()
   }, [])
 
   if (!ready) return null

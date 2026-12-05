@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+import { downloadOne, offlineSnapshot, subscribeOffline } from '../lib/offline'
 import { engine } from '../player/engine'
 import { usePlayerField } from '../player/use-player'
 import { useLibrary } from '../state'
@@ -18,6 +20,7 @@ export function TrackRow({
   const status = usePlayerField('status')
   const nav = useNav()
   const active = current === track.id
+  const saved = useSyncExternalStore(subscribeOffline, () => offlineSnapshot().ids.has(track.id), () => false)
   return (
     <article className={`track ${active ? 'is-on' : ''} ${track.unavailable ? 'is-dead' : ''}`} data-track-id={track.id}>
       <button
@@ -44,10 +47,20 @@ export function TrackRow({
             {track.artist}
             {track.album ? ` · ${track.album}` : ''}
             {track.unavailable ? ' · indisponível' : ''}
+            {saved ? ' · no aparelho' : ''}
           </span>
         </span>
       </button>
       <ReviewChip track={track} />
+      {saved ? (
+        <span className="saved-mark" title="Áudio guardado neste aparelho"><Icon name="check" /></span>
+      ) : (
+        <button type="button" className="icon-btn" aria-label={`Baixar ${track.title} neste aparelho`} onClick={() => void downloadOne(track.id, undefined, { title: track.title, artist: track.artist, duration: track.durationSec }).then((result) => {
+          if (!result.ok) window.dispatchEvent(new CustomEvent('vitrola-toast', { detail: result.reason }))
+        })}>
+          <Icon name="download" />
+        </button>
+      )}
       <button type="button" className="icon-btn" aria-label={`Opções de ${track.title}`} onClick={() => nav.openTrack(track.id)}>
         <Icon name="more" />
       </button>

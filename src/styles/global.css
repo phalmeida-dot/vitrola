@@ -370,4 +370,5 @@ html[data-save-data='1'] .park { width: 160px; height: 90px; }
 .playlist-page .virtual { flex: 1; height: auto; min-height: 240px; }
 .vitrola-video { position: fixed; width: 180px; height: 102px; left: 0; bottom: 0; transform: translateX(-120vw); opacity: 0; pointer-events: none; z-index: 6; background: #000; }
 .vitrola-video.is-placed { transform: none; opacity: 1; }
+.saved-mark { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; color: var(--muted); }
 .btn-block { width: 100%; }

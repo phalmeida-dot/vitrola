@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { parsePlaylistId, parseVideoId } from './lib/ids'
 import { fetchOEmbed } from './lib/youtube'
 import { relatedArtists } from './lib/deezer'
+import { cancelDownload, deleteAllOffline, downloadMany, offlineSnapshot, storageLine, subscribeOffline } from './lib/offline'
 import { readHeaderOpen, readPlaylistSort, sortPlaylist, writeHeaderOpen, writePlaylistSort, type PlaylistSort, type SortDir } from './lib/playlist-sort'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
@@ -279,6 +280,7 @@ export function PlaylistView({ id }: { id: string }) {
   const [name, setName] = useState(playlist?.name ?? '')
   const [open, setOpen] = useState(() => readHeaderOpen(id))
   const [sort, setSort] = useState(() => readPlaylistSort(id))
+  const job = useSyncExternalStore(subscribeOffline, () => offlineSnapshot().job, () => null)
   if (!playlist) return <p className="empty">Playlist não encontrada.</p>
   const ordered = sortPlaylist(orderedTracks(playlist.trackIds, tracks), sort.key, sort.dir)
   const ids = ordered.map((track) => track.id)
@@ -326,6 +328,9 @@ export function PlaylistView({ id }: { id: string }) {
           <div className="row-tools">
             <button type="button" className="btn-primary" onClick={() => engine.playIds(ids, 0)}>Tocar aqui</button>
             <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(ids, 0) }}>Aleatório</button>
+            <button type="button" className="btn-ghost" onClick={() => void downloadMany(playlist.name, ordered.map((track) => ({ id: track.id, title: track.title, artist: track.artist, duration: track.durationSec })))}>Baixar nesta playlist</button>
+            {job?.running && <button type="button" className="btn-ghost" onClick={() => cancelDownload()}>Cancelar {job.done}/{job.total}</button>}
+            {job && !job.running && job.failed.length > 0 && <p className="hint">{job.failed.length} faixas não baixaram. {job.failed[0]?.reason}</p>}
             <button type="button" className="btn-ghost" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar</button>
           </div>
         </div>
@@ -415,6 +420,8 @@ export function Settings() {
         <p className="hint">No áudio direto, Máxima pega o maior bitrate, em geral Opus. Alta fica perto de 128 kbps. Econômica fica na faixa mais leve acima de 48 kbps. No player incorporado, o YouTube ignora pedido de bitrate desde 2018. O que muda é o quadro escondido: Máxima deixa grande, Alta reduz, Econômica deixa pequeno. Isso tende a baixar menos imagem. O áudio segue a rede e a conta. O próprio YouTube diz que o bitrate do áudio não acompanha a resolução. Em Tocar no YouTube, a aba usa a qualidade da sua conta. Economizar dados esconde o vídeo e recusa abrir a imagem.</p>
       </section>
       <section>
+        <h2>Áudio neste aparelho</h2>
+        <OfflineNote />
         <h2>Áudio direto</h2>
         <p className="hint">Opcional. Se você tiver uma instância Invidious ou Piped, cole o endereço da API. Aí a faixa toca num áudio da própria página e continua com a tela apagada. Sem isso, o som sai do player do YouTube.</p>
         <input className="field" value={library.settings.streamBase} placeholder="https://sua-instancia.exemplo" aria-label="Instância de áudio" onChange={(event) => library.setStreamBase(event.target.value)} />
@@ -479,6 +486,20 @@ export function Sheets() {
         )}
       </div>
     </div>
+  )
+}
+
+function OfflineNote() {
+  const version = useSyncExternalStore(subscribeOffline, () => offlineSnapshot().bytes, () => 0)
+  const [line, setLine] = useState('')
+  useEffect(() => {
+    void storageLine().then(setLine)
+  }, [version])
+  return (
+    <>
+      <p className="hint">{line || 'Nada baixado ainda.'} O arquivo fica só neste aparelho, no formato da instância (m4a ou webm, não mp3).</p>
+      <button type="button" className="btn-ghost" onClick={() => void deleteAllOffline()}>Apagar áudios baixados</button>
+    </>
   )
 }
 
