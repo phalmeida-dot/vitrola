@@ -2,7 +2,7 @@ import { thumbnail } from '../lib/ids'
 import { fetchAudioFromInstance } from '../lib/youtube'
 import { shouldPromptHandoff, watchChunk, type YoutubeHandoff } from '../lib/youtube-handoff'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
-import type { RepeatMode, Track } from '../types'
+import type { AudioQuality, RepeatMode, Track } from '../types'
 
 export const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const
 
@@ -153,6 +153,8 @@ class PlayerEngine {
   private skips = 0
   private gen = 0
   private streamBase = ''
+  private quality: AudioQuality = 'max'
+  private saveData = false
   private sleepUntil: number | null = null
   private sleepEndOfTrack = false
   private handoff: YoutubeHandoff | null = null
@@ -165,7 +167,7 @@ class PlayerEngine {
   private lastPersist = 0
   private wakeLock: WakeLockSentinel | null = null
   private unlocked = false
-  private cache = new Map<string, { url: string; at: number }>()
+  private cache = new Map<string, { url: string; at: number; tier: AudioQuality }>()
   private slotWaiters: (() => void)[] = []
 
   constructor() {
@@ -216,6 +218,26 @@ class PlayerEngine {
 
   setStreamBase(base: string) {
     this.streamBase = base.trim()
+  }
+
+  setListenPrefs(quality: AudioQuality, saveData: boolean) {
+    const changed = quality !== this.quality || saveData !== this.saveData
+    this.quality = quality
+    this.saveData = saveData
+    document.documentElement.dataset.saveData = saveData ? '1' : '0'
+    document.documentElement.dataset.quality = quality
+    if (!changed) return
+    this.cache.clear()
+    if (saveData && this.videoOpen) {
+      this.setVideoOpen(false)
+      return
+    }
+    if (this.mode === 'audio' && this.trackId && this.wantsPlaying) this.startCurrent(this.position)
+    else this.publish()
+  }
+
+  effectiveTier(): AudioQuality {
+    return this.saveData ? 'eco' : this.quality
   }
 
   attach(slot: HTMLDivElement) {
@@ -543,6 +565,10 @@ class PlayerEngine {
   }
 
   setVideoOpen(open: boolean) {
+    if (open && this.saveData) {
+      this.hooks.onToast('Economia de dados está ligada. O vídeo fica escondido.')
+      return
+    }
     this.videoOpen = open
     if (open && this.mode === 'audio' && this.trackId) {
       const at = this.audio.currentTime || this.position
@@ -609,11 +635,11 @@ class PlayerEngine {
   private async tryAudioThenEmbed(id: string, start: number, gen: number) {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 2500)
-    const found = await fetchAudioFromInstance(id, this.streamBase, controller.signal)
+    const found = await fetchAudioFromInstance(id, this.streamBase, controller.signal, this.effectiveTier())
     window.clearTimeout(timer)
     if (gen !== this.gen) return
     if (found) {
-      this.cache.set(id, { url: found.url, at: Date.now() })
+      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
       if (found.duration) this.hooks.onDuration(id, Math.round(found.duration))
       await this.playAudio(id, found.url, start, gen)
       return
@@ -664,6 +690,9 @@ class PlayerEngine {
     if (gen !== this.gen || this.trackId !== id || !this.wantsPlaying) return
     try {
       this.yt?.unMute()
+      // setPlaybackQuality, suggestedQuality and the vq parameter are ignored
+      // by the current IFrame player. YouTube picks the rendition. The only
+      // signal we still control is the iframe size, set from the quality preference.
       this.yt?.loadVideoById({ videoId: id, startSeconds: Math.max(0, start) })
       this.yt?.setPlaybackRate(this.speed)
       this.status = 'loading'
@@ -971,7 +1000,7 @@ class PlayerEngine {
 
   private fresh(id: string): string | null {
     const hit = this.cache.get(id)
-    if (!hit) return null
+    if (!hit || hit.tier !== this.effectiveTier()) return null
     if (Date.now() - hit.at > 2 * 60 * 60 * 1000) {
       this.cache.delete(id)
       return null

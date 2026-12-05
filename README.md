@@ -6,6 +6,8 @@ A biblioteca inicial são as 100 primeiras faixas de **Audiofilia** e as 100 pri
 
 A saudação usa a hora do aparelho: de manhã, de tarde, de noite.
 
+A qualidade começa em **Máxima**. Em Ajustes dá para escolher Alta, Econômica ou Economizar dados móveis. Isso escolhe o arquivo só no áudio direto. No player do YouTube e em Tocar no YouTube, o bitrate segue a rede e a conta: o YouTube ignora pedido de qualidade. O que o app ainda muda no player incorporado é o tamanho do quadro, e a economia de dados deixa o vídeo escondido. O detalhe está no relatório.
+
 Para ouvir com a tela apagada, use **Tocar no YouTube**. A fila abre em `youtube.com` (até 50 vídeos por vez), onde o Brave já continua o áudio e os Escudos bloqueiam anúncio. Ao voltar, o Vitrola permanece na mesma faixa. Não há APK: um pacote Android não faz o vídeo incorporado sobreviver à tela apagada, e um TWA abriria no Chrome, sem os Escudos.
 
 ## Rodar

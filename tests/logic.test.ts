@@ -10,6 +10,7 @@ import biblioteca from '../src/data/biblioteca.json'
 import { readSpotifyDump } from '../src/lib/spotify'
 import { splitTitle } from '../src/lib/text'
 import { formatTime, greeting } from '../src/lib/time'
+import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
 import type { Track } from '../src/types'
 
@@ -133,14 +134,29 @@ describe('importação', () => {
 })
 
 describe('áudio de instância', () => {
-  it('escolhe o m4a mais alto e lê playlist', () => {
-    const audio = pickAudio({
+  it('escolhe o bitrate pelo nível e lê playlist', () => {
+    const streams = {
       audioStreams: [
         { url: 'https://cdn.example/a', mimeType: 'audio/webm', bitrate: 160000 },
         { url: 'https://cdn.example/b', mimeType: 'audio/mp4', bitrate: 140000 },
+        { url: 'https://cdn.example/c', mimeType: 'audio/webm', bitrate: 50000 },
       ],
-    })
-    expect(audio?.url).toBe('https://cdn.example/b')
+    }
+    expect(pickAudio(streams, 'max')?.url).toBe('https://cdn.example/a')
+    expect(pickAudio(streams, 'high')?.url).toBe('https://cdn.example/b')
+    expect(pickAudio(streams, 'eco')?.url).toBe('https://cdn.example/c')
+    expect(pickAudio(streams)?.url).toBe('https://cdn.example/a')
+    expect(
+      pickAudio({
+        audioStreams: [
+          { url: 'https://cdn.example/aac', mimeType: 'audio/mp4', bitrate: 160000 },
+          { url: 'https://cdn.example/opus', mimeType: 'audio/webm; codecs=opus', bitrate: 160000 },
+        ],
+      })?.url,
+    ).toBe('https://cdn.example/opus')
+    expect(normalizeSettings({ theme: 'dark', apiKey: '', streamBase: '' }).quality).toBe('max')
+    expect(qualityName({ quality: 'high', saveData: false })).toBe('alta')
+    expect(qualityName({ quality: 'max', saveData: true })).toBe('economia de dados')
     const fromInv = pickAudio({
       adaptiveFormats: [
         { type: 'video/mp4', url: 'https://cdn.example/v', bitrate: 800000 },
@@ -165,6 +181,27 @@ describe('saudação no horário local', () => {
     expect(greeting(new Date(2026, 11, 5, 11, 59))).toBe('Bom dia')
     expect(greeting(new Date(2026, 11, 5, 12, 0))).toBe('Boa tarde')
     expect(greeting(new Date(2026, 11, 5, 18, 0))).toBe('Boa noite')
+  })
+})
+
+describe('contagem para rever', () => {
+  it('conta cada vídeo uma vez e não conta a Lanterna repetida', () => {
+    const library = readSpotifyDump(biblioteca)
+    expect(library).not.toBeNull()
+    const tracks = library!.tracks
+    const aline = library!.groups.find((group) => group.name === 'Aline')!
+    const audio = library!.groups.find((group) => group.name === 'Audiofilia')!
+    const lanterna = aline.trackIds.filter((id) => id === '43605EPCr6E')
+    expect(lanterna).toHaveLength(2)
+    expect(needsReview(tracks.find((track) => track.id === '43605EPCr6E')!)).toBe(false)
+    const total = reviewIds(tracks)
+    const inAline = reviewIds(tracks, aline.trackIds)
+    const inAudio = reviewIds(tracks, audio.trackIds)
+    expect(total).toHaveLength(17)
+    expect(inAline).toHaveLength(8)
+    expect(inAudio).toHaveLength(9)
+    expect(new Set([...inAline, ...inAudio]).size).toBe(17)
+    expect(inAline.filter((id) => id === '43605EPCr6E')).toHaveLength(0)
   })
 })
 

@@ -1,5 +1,5 @@
 import { parseVideoId, watchUrl, thumbnail } from './ids'
-import { payloadDuration, pickAudio, pickTracksFromPlaylistPayload, type RemoteTrack } from './payload'
+import { payloadDuration, pickAudio, pickTracksFromPlaylistPayload, type AudioTier, type RemoteTrack } from './payload'
 import { splitTitle } from './text'
 
 export type OEmbedOk = { ok: true; title: string; artist: string; thumbnail: string }
@@ -103,6 +103,7 @@ export async function fetchAudioFromInstance(
   videoId: string,
   base: string,
   signal?: AbortSignal,
+  tier: AudioTier = 'max',
 ): Promise<{ url: string; mime: string; duration: number | null } | null> {
   const root = base.replace(/\/$/, '')
   const candidates = [`${root}/streams/${videoId}`, `${root}/api/v1/videos/${videoId}`]
@@ -116,7 +117,7 @@ export async function fetchAudioFromInstance(
       })
       if (!response.ok) continue
       const data: unknown = await response.json()
-      const audio = pickAudio(data)
+      const audio = pickAudio(data, tier)
       if (!audio) continue
       return { url: audio.url, mime: audio.mime, duration: payloadDuration(data) }
     } catch {

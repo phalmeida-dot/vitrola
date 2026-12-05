@@ -16,6 +16,18 @@ O player incorporado continua disponível para ouvir com a tela ligada. Ele mont
 
 Áudio direto, em Ajustes, continua opcional para quem tiver uma instância Invidious ou Piped. As públicas testadas daqui, em dezembro de 2026, estavam fora ou pediam chave.
 
+## Qualidade do áudio
+
+O padrão é **Máxima**. Em Ajustes dá para baixar para **Alta** ou **Econômica**, e ligar **Economizar dados móveis**.
+
+O que cada caminho realmente faz:
+
+- **Áudio direto** (instância Invidious ou Piped, opcional). Aqui o Vitrola escolhe o arquivo. Máxima pega o maior bitrate e, no empate, Opus. Alta pega o mais perto de 128 kbps. Econômica pega a faixa mais leve que ainda passa de 48 kbps. Economizar dados usa a Econômica.
+- **Player incorporado.** A documentação do IFrame API, revisada em dezembro de 2026, diz que `setPlaybackQuality` não faz nada e que `suggestedQuality` é ignorado. O parâmetro `vq` não está na lista de parâmetros do player. O YouTube escolhe a faixa pela rede, pelo aparelho e pela conta. O bitrate de áudio costuma ficar em torno de 128 kbps AAC ou 160 kbps Opus, e a ajuda do YouTube diz que ele não acompanha a resolução do vídeo. O único sinal que ainda sobra é o tamanho do quadro: Máxima deixa o quadro grande, Alta reduz para 256×144, Econômica e a economia de dados deixam em 160×90. Isso tende a baixar menos imagem. Não promete áudio pior ou melhor.
+- **Tocar no YouTube.** A URL `watch_videos` não leva pedido de qualidade. `vq` seria descartado. A aba segue o ajuste da conta YouTube e a rede. O botão diz isso.
+
+Economizar dados também esconde o vídeo e recusa o botão de mostrar imagem, com um aviso.
+
 ## Anúncios
 
 O Vitrola não coloca anúncio e não remove anúncio por conta própria.
@@ -55,9 +67,11 @@ Também entram: um link por linha, CSV (`url,title,artist,album,genre,tags,favor
 
 Três faixas estão com confiança baixa e catorze com média. Todas têm alternativa. A etiqueta **Baixa** ou **Média** na linha é o toque: troca o vídeo na hora. A música e o artista continuam os do Spotify; muda o vídeo. **Desfazer** volta. Confiança alta, mesmo em canal não oficial, não ganha etiqueta — foram 52 casos em que título e duração bateram.
 
+“Para rever” conta cada vídeo uma vez. “Lanterna dos Afogados” entra duas vezes na Aline, mas é o mesmo vídeo e a confiança é alta, então entra nas 100 faixas e não entra no “para rever”. Audiofilia tem 9, Aline tem 8, a discoteca tem 17. O 16 que apareceu numa captura era a mesma conta depois de uma troca já feita naquela sessão.
+
 ## O que foi testado
 
-- 17 testes de lógica, inclusive o JSON real, a saudação por hora local e a URL `watch_videos` em levas de 50.
+- Testes de lógica, inclusive o JSON real, a escolha de bitrate (máxima, alta, econômica), a saudação por hora local e a URL `watch_videos` em levas de 50, sem parâmetro de qualidade.
 - Saudação no fuso America/Manaus: 15h, “Boa tarde”. No teste anterior a máquina estava em UTC à noite, por isso dizia “Boa noite”. O relógio é o do aparelho.
 - `npm run build` gera o site estático e o service worker.
 - No navegador, sem erro de console do app: início em 360, 390 e no tema claro; músicas; busca por Vangelis; playlist na ordem (Aline começa em “Tocando Em Frente”); troca de uma faixa baixa; tocador com capa, tempos e controles; fila; tablet 768 e 1024; desktop 1440; ajustes; recarregar offline com Audiofilia e Aline ainda na tela.

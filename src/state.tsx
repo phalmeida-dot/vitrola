@@ -37,6 +37,8 @@ type LibraryValue = {
   setTheme: (theme: Settings['theme']) => void
   setApiKey: (apiKey: string) => void
   setStreamBase: (streamBase: string) => void
+  setQuality: (quality: Settings['quality']) => void
+  setSaveData: (saveData: boolean) => void
   importText: (text: string) => Promise<ImportResult>
   updateTrack: (id: string, patch: Partial<Track>) => void
   removeTrack: (id: string) => void
@@ -134,7 +136,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     engine.setStreamBase(settings.streamBase)
-  }, [settings.streamBase])
+    engine.setListenPrefs(settings.quality, settings.saveData)
+  }, [settings.streamBase, settings.quality, settings.saveData])
 
   function putTrack(track: Track) {
     const next = tracksRef.current.some((item) => item.id === track.id)
@@ -393,6 +396,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setTheme: (theme) => writeSettings({ ...settingsRef.current, theme }),
     setApiKey: (apiKey) => writeSettings({ ...settingsRef.current, apiKey }),
     setStreamBase: (streamBase) => writeSettings({ ...settingsRef.current, streamBase }),
+    setQuality: (quality) => writeSettings({ ...settingsRef.current, quality }),
+    setSaveData: (saveData) => writeSettings({ ...settingsRef.current, saveData }),
     importText: (text) => importRaw(text),
     updateTrack: (id, patch) => patchTrack(id, patch),
     removeTrack: (id) => {

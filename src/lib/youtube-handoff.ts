@@ -29,6 +29,8 @@ export function watchChunk(ids: string[], startIndex: number, size = WATCH_CHUNK
     start,
     end: start + slice.length,
     total,
+    // No vq or quality flag: YouTube drops unknown params and ignores vq.
+    // The opened tab follows the account and the network, not this setting.
     url: `https://www.youtube.com/watch_videos?video_ids=${slice.join(',')}`,
   }
 }

@@ -81,6 +81,7 @@ function Shell() {
           <button type="button" className="icon-btn phone-gear" aria-label="Ajustes" onClick={() => nav.openSettings()}><Icon name="settings" /></button>
         </header>
         <main className="main">
+          <YoutubeBanner />
           {nav.panel?.t === 'settings' && <Settings />}
           {nav.panel?.t === 'playlist' && <PlaylistView id={nav.panel.id} />}
           {nav.panel?.t === 'collection' && <CollectionView by={nav.panel.by} value={nav.panel.value} />}
@@ -99,7 +100,6 @@ function Shell() {
         <TabButton tab="playlists" icon="list" label="Playlists" />
       </nav>
       <Sheets />
-      <YoutubeBanner />
       <YoutubeReturn />
       <Stage />
       <Toasts />
@@ -169,15 +169,35 @@ function YoutubeReturn() {
 }
 
 function Toasts() {
-  const [items, setItems] = useState<{ id: number; text: string }[]>([])
-  useEffect(() => onToast((text) => {
-    const id = Date.now() + Math.random()
-    setItems((current) => [...current.slice(-2), { id, text }])
-    window.setTimeout(() => setItems((current) => current.filter((item) => item.id !== id)), 3400)
-  }), [])
+  const [current, setCurrent] = useState<string | null>(null)
+  const queue = useRef<string[]>([])
+  const showing = useRef(false)
+  const timer = useRef(0)
+
+  useEffect(() => {
+    const show = (text: string) => {
+      showing.current = true
+      setCurrent(text)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => {
+        const next = queue.current.shift()
+        if (next) show(next)
+        else {
+          showing.current = false
+          setCurrent(null)
+        }
+      }, 2800)
+    }
+    return onToast((text) => {
+      if (showing.current) queue.current.push(text)
+      else show(text)
+    })
+  }, [])
+
+  if (!current) return null
   return (
     <div className="toasts" aria-live="polite">
-      {items.map((item) => <p key={item.id}>{item.text}</p>)}
+      <p>{current}</p>
     </div>
   )
 }

@@ -73,6 +73,10 @@ const greet = await page.$eval('[data-greeting]', (el) => ({
 const expected = greet.hour < 5 || greet.hour >= 18 ? 'Boa noite' : greet.hour < 12 ? 'Bom dia' : 'Boa tarde'
 if (greet.text !== expected) errors.push(`saudação ${greet.text} para hora local ${greet.hour}`)
 else notes.push(`saudação ${greet.text} às ${greet.hour}h no fuso do aparelho`)
+const homeText = await page.evaluate(() => document.body.innerText)
+if (!homeText.includes('Ver as 17')) errors.push(`contagem home: ${homeText.match(/Ver as \d+/)?.[0]}`)
+if (!homeText.includes('9 para rever')) errors.push('Audiofilia não mostra 9 para rever')
+if (!homeText.includes('8 para rever')) errors.push('Aline não mostra 8 para rever')
 
 async function grab(width, height, name) {
   await prepare(page, width, height)
@@ -89,7 +93,7 @@ watch(desk)
 await desk.emulateTimezone('America/Manaus')
 await desk.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
 await desk.goto(base, { waitUntil: 'domcontentloaded' })
-await desk.waitForFunction(() => document.body.innerText.includes('Escolha uma cor'))
+await desk.waitForFunction(() => document.body.innerText.includes('Pronto para tocar'))
 await shot(desk, 'desktop-1440-ocioso')
 await desk.close()
 
@@ -139,6 +143,37 @@ await page.waitForSelector('[data-mini]', { timeout: 8000 })
 await page.evaluate(() => document.querySelector('[data-mini] .mini-open')?.click())
 await page.waitForSelector('[data-now] h2', { timeout: 8000 })
 await shot(page, 'phone-390-tocando')
+for (const width of [1280, 1366, 1440, 1920]) {
+  await page.setViewport({ width, height: 900, deviceScaleFactor: 1 })
+  const box = await page.$eval('.now.is-open', (el) => {
+    const rect = el.getBoundingClientRect()
+    const title = el.querySelector('h2')?.getBoundingClientRect()
+    const button = [...el.querySelectorAll('button')].find((item) => item.textContent?.includes('Tocar no YouTube'))?.getBoundingClientRect()
+    return {
+      right: rect.right,
+      width: rect.width,
+      titleRight: title?.right ?? 0,
+      buttonRight: button?.right ?? 0,
+      inner: window.innerWidth,
+    }
+  })
+  if (box.right > box.inner + 1 || box.titleRight > box.inner + 1 || box.buttonRight > box.inner + 1) {
+    errors.push(`painel cortado em ${width}: ${JSON.stringify(box)}`)
+  }
+  await shot(page, `desktop-${width}-tocando`)
+}
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 })
+
+const qualityStart = await page.evaluate(() => ({
+  chip: document.querySelector('.mode-chip')?.textContent ?? '',
+  level: document.documentElement.dataset.quality ?? '',
+  save: document.documentElement.dataset.saveData ?? '',
+  slot: Math.round(document.querySelector('.art-window .yt-slot')?.getBoundingClientRect().width ?? 0),
+}))
+if (!qualityStart.chip.includes('máxima')) errors.push(`chip de qualidade: ${qualityStart.chip}`)
+if (qualityStart.level !== 'max' || qualityStart.save === '1') errors.push(`padrão de qualidade ${JSON.stringify(qualityStart)}`)
+if (qualityStart.slot && qualityStart.slot < 200) errors.push(`quadro máximo pequeno demais: ${qualityStart.slot}`)
+notes.push(`qualidade inicial ${JSON.stringify(qualityStart)}`)
 
 const session = await page.evaluate(() => ({
   title: navigator.mediaSession?.metadata?.title ?? null,
@@ -183,6 +218,31 @@ await shot(page, 'desktop-1440-inicio')
 await page.evaluate(() => document.querySelector('button[aria-label="Ajustes"]')?.click())
 await page.waitForFunction(() => document.body.innerText.includes('Instalar no Brave'))
 await shot(page, 'desktop-1440-ajustes')
+await page.evaluate(() => [...document.querySelectorAll('h2')].find((el) => el.textContent?.includes('Qualidade do áudio'))?.scrollIntoView({ block: 'center' }))
+const qualityCopy = await page.evaluate(() => document.body.innerText)
+if (!qualityCopy.includes('Máxima') || !qualityCopy.includes('Economizar dados móveis') || !qualityCopy.includes('setPlaybackQuality')) {
+  errors.push('texto de qualidade ausente nos ajustes')
+}
+await shot(page, 'desktop-1440-qualidade')
+await prepare(page, 390, 844)
+await page.evaluate(() => document.querySelector('button[aria-label="Ajustes"]')?.click())
+await page.waitForFunction(() => document.body.innerText.includes('Qualidade do áudio'))
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Econômica')?.click())
+await page.waitForFunction(() => document.documentElement.dataset.quality === 'eco')
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Economizar dados'))?.click())
+await page.waitForFunction(() => document.documentElement.dataset.saveData === '1')
+await page.evaluate(() => [...document.querySelectorAll('h2')].find((el) => el.textContent?.includes('Qualidade do áudio'))?.scrollIntoView({ block: 'start' }))
+await shot(page, 'phone-390-qualidade')
+await page.evaluate(() => document.querySelector('[data-mini] .mini-open')?.click())
+await page.waitForSelector('button[aria-label="Mostrar vídeo"]', { timeout: 8000 })
+const savedSlot = await page.$eval('.art-window .yt-slot', (el) => Math.round(el.getBoundingClientRect().width))
+if (savedSlot > 200) errors.push(`quadro econômico largo demais: ${savedSlot}`)
+else notes.push(`quadro econômico ${savedSlot}px`)
+await page.click('button[aria-label="Mostrar vídeo"]')
+await page.waitForFunction(() => document.body.innerText.includes('Economia de dados está ligada'), { timeout: 4000 }).catch(() => errors.push('economia de dados não impediu o vídeo'))
+const chip = await page.$eval('.mode-chip', (el) => el.textContent ?? '')
+if (!chip.includes('economia de dados')) errors.push(`chip após economia: ${chip}`)
+await shot(page, 'phone-390-economia')
 
 const offline = await browser.newPage()
 watch(offline)

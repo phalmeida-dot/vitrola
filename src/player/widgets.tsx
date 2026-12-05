@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { accentFromId, accentFromImage, inkFor } from '../lib/color'
 import { formatTime } from '../lib/time'
 import { useLibrary } from '../state'
-import { needsReview, type Track } from '../types'
+import { needsReview, qualityName, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
 import { engine, PLAYBACK_SPEEDS } from './engine'
@@ -133,7 +133,7 @@ export function NowPlaying() {
   const videoOpen = usePlayerField('videoOpen')
   const sleepUntil = usePlayerField('sleepUntil')
   const sleepEnd = usePlayerField('sleepEndOfTrack')
-  const { tracks, toggleFavorite } = useLibrary()
+  const { tracks, toggleFavorite, settings } = useLibrary()
   const nav = useNav()
   const wide = useWide()
   const track = tracks.find((item) => item.id === trackId)
@@ -236,10 +236,11 @@ export function NowPlaying() {
           </div>
           <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>
             Tocar no YouTube
-            <small>tela apagada, com os Escudos</small>
+            <small>tela apagada, com os Escudos. A qualidade é a da sua conta.</small>
           </button>
-          <button type="button" className="mode-chip" onClick={() => nav.openExplain()}>
-            {mode === 'audio' ? 'Áudio direto' : 'Via YouTube'}
+          <button type="button" className="mode-chip" onClick={() => nav.openSettings()}>
+            {mode === 'audio' ? 'Áudio direto' : 'YouTube escolhe o áudio'}
+            {` · ${qualityName(settings)}`}
             {sleepUntil ? ` · ${formatTime(Math.max(0, (sleepUntil - Date.now()) / 1000))}` : ''}
             {sleepEnd ? ' · fim da faixa' : ''}
           </button>
@@ -264,8 +265,8 @@ function IdleDeck() {
           <img key={`${track.id}-${index}`} src={track.thumbnail} alt="" crossOrigin="anonymous" />
         ))}
       </div>
-      <h2>Escolha uma cor</h2>
-      <p>A fila continua no aparelho. Para a tela apagada, abra no YouTube.</p>
+      <h2>Pronto para tocar</h2>
+      <p>Abra uma playlist ou uma faixa. Para a tela apagada, use Tocar no YouTube.</p>
       <div className="idle-actions">
         {ordered.slice(0, 2).map((playlist) => (
           <button key={playlist.id} type="button" className="btn-ghost" onClick={() => nav.openPlaylist(playlist.id)}>{playlist.name}</button>

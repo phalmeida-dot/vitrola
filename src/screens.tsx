@@ -7,7 +7,7 @@ import { playlistPaint } from './lib/palette'
 import { sortPlaylists } from './lib/spotify'
 import { formatTime, greeting } from './lib/time'
 import { summary, useLibrary } from './state'
-import { needsReview, type GroupBy, type SortKey, type Track } from './types'
+import { reviewIds, type GroupBy, type SortKey, type Track } from './types'
 import { Icon } from './ui/icons'
 import { useNav } from './ui/nav'
 import { orderedTracks, TrackRow } from './ui/track'
@@ -15,8 +15,9 @@ import { orderedTracks, TrackRow } from './ui/track'
 export function Home() {
   const { tracks, playlists } = useLibrary()
   const nav = useNav()
-  const review = tracks
-    .filter(needsReview)
+  const review = reviewIds(tracks)
+    .map((id) => tracks.find((track) => track.id === id))
+    .filter((track): track is Track => Boolean(track))
     .sort((a, b) => Number(a.confidence !== 'baixa') - Number(b.confidence !== 'baixa') || a.title.localeCompare(b.title, 'pt-BR'))
   const ordered = sortPlaylists(playlists)
   const favorites = tracks.filter((track) => track.favorite).slice(0, 12)
@@ -34,7 +35,7 @@ export function Home() {
       <div className="playlist-grid">
         {ordered.map((playlist) => {
           const list = orderedTracks(playlist.trackIds, tracks)
-          const pending = list.filter(needsReview).length
+          const pending = reviewIds(tracks, playlist.trackIds).length
           const paint = playlistPaint(playlist.name)
           return (
             <button key={playlist.id} type="button" className="playlist-card" style={paintStyle(paint)} onClick={() => nav.openPlaylist(playlist.id)}>
@@ -189,7 +190,7 @@ export function Playlists() {
             <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
             <span>
               <strong>{playlist.name}</strong>
-              <em>{playlist.trackIds.length} faixas · {orderedTracks(playlist.trackIds, tracks).filter(needsReview).length} para rever</em>
+              <em>{playlist.trackIds.length} faixas · {reviewIds(tracks, playlist.trackIds).length} para rever</em>
             </span>
           </button>
         ))}
@@ -238,7 +239,7 @@ export function Settings() {
   const nav = useNav()
   const [platform, setPlatform] = useState<'celular' | 'tablet' | 'computador'>('celular')
   const [progress, setProgress] = useState('')
-  const review = library.tracks.filter(needsReview).length
+  const review = reviewIds(library.tracks).length
   return (
     <div className="page settings">
       <h1>Ajustes</h1>
@@ -281,6 +282,23 @@ export function Settings() {
         <h2>Tela apagada</h2>
         <p className="hint">O caminho que usa o Brave do jeito que você já usa é “Tocar no YouTube”. A fila abre em youtube.com, em levas de até 50, com os Escudos e a reprodução em segundo plano. Ao voltar, a discoteca continua na mesma faixa. O player incorporado desta página não garante a tela apagada.</p>
         <p className="hint">Um APK com serviço em primeiro plano não resolve: o YouTube pausa o vídeo incorporado quando a página fica escondida, e um TWA abriria no Chrome, sem os Escudos do Brave. Por isso não há pacote Android.</p>
+      </section>
+      <section>
+        <h2>Qualidade do áudio</h2>
+        <p className="hint">O padrão é a melhor opção que dá para pedir. No player incorporado e na aba do YouTube, setPlaybackQuality, suggestedQuality e vq são ignorados: o bitrate segue a rede e a conta. Com uma instância de áudio direto, o Vitrola escolhe o arquivo.</p>
+        <div className="chips" role="radiogroup" aria-label="Qualidade do áudio">
+          {([
+            ['max', 'Máxima'],
+            ['high', 'Alta'],
+            ['eco', 'Econômica'],
+          ] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`chip ${library.settings.quality === id ? 'is-on' : ''}`} aria-pressed={library.settings.quality === id} onClick={() => library.setQuality(id)}>{label}</button>
+          ))}
+        </div>
+        <button type="button" className={`chip ${library.settings.saveData ? 'is-on' : ''}`} aria-pressed={library.settings.saveData} onClick={() => library.setSaveData(!library.settings.saveData)}>
+          Economizar dados móveis
+        </button>
+        <p className="hint">No áudio direto, Máxima pega o maior bitrate, em geral Opus. Alta fica perto de 128 kbps. Econômica fica na faixa mais leve acima de 48 kbps. No player incorporado, o YouTube ignora pedido de bitrate desde 2018. O que muda é o quadro escondido: Máxima deixa grande, Alta reduz, Econômica deixa pequeno. Isso tende a baixar menos imagem. O áudio segue a rede e a conta. O próprio YouTube diz que o bitrate do áudio não acompanha a resolução. Em Tocar no YouTube, a aba usa a qualidade da sua conta. Economizar dados esconde o vídeo e recusa abrir a imagem.</p>
       </section>
       <section>
         <h2>Áudio direto</h2>
@@ -477,9 +495,12 @@ function ExplainSheet() {
     <>
       <h2>{mode === 'audio' ? 'Áudio direto' : 'Via YouTube'}</h2>
       {mode === 'audio' ? (
-        <p>Esta faixa toca num áudio da própria página. Ela segue com a tela apagada, e os controles aparecem na notificação. Não há anúncio porque o player de vídeo não entra.</p>
+        <p>Esta faixa toca num áudio da própria página, no nível escolhido em Ajustes. Máxima usa o maior bitrate, Alta fica perto de 128 kbps e Econômica fica na faixa mais leve. Ela segue com a tela apagada, e os controles aparecem na notificação. Não há anúncio porque o player de vídeo não entra.</p>
       ) : (
-        <p>Esta faixa toca no player incorporado. Os Escudos bloqueiam anúncio aqui quando dá. Com a tela apagada, o caminho certo é “Tocar no YouTube”: a fila abre no próprio youtube.com, onde o Brave já continua o áudio. O player desta página pode pausar.</p>
+        <>
+          <p>Esta faixa toca no player incorporado. Os Escudos bloqueiam anúncio aqui quando dá. Com a tela apagada, o caminho certo é “Tocar no YouTube”: a fila abre no próprio youtube.com, onde o Brave já continua o áudio. O player desta página pode pausar.</p>
+          <p>O YouTube ignora setPlaybackQuality, suggestedQuality e o parâmetro vq. A qualidade Máxima, Alta ou Econômica só escolhe o arquivo quando há áudio direto. Aqui ela muda o tamanho do quadro, para baixar menos imagem. O bitrate do áudio continua o da rede e da conta. Na aba do YouTube, vale o ajuste da sua conta, não o deste app.</p>
+        </>
       )}
     </>
   )

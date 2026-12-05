@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import biblioteca from '../data/biblioteca.json'
 import { readSpotifyDump, spotifyPlaylists } from './spotify'
-import { DEFAULT_SETTINGS, type Playlist, type Settings, type Track } from '../types'
+import { DEFAULT_SETTINGS, normalizeSettings, type Playlist, type Settings, type Track } from '../types'
 
 export type PlayerPersist = {
   queue: string[]
@@ -91,7 +91,7 @@ export async function loadLibrary(): Promise<LibrarySnapshot> {
   return {
     tracks,
     playlists,
-    settings: isSettings(settings) ? settings : DEFAULT_SETTINGS,
+    settings: isSettings(settings) ? normalizeSettings(settings) : DEFAULT_SETTINGS,
     player: isPlayer(player) ? player : null,
     persisted,
   }
@@ -188,7 +188,9 @@ function snapshotFromMemory(): LibrarySnapshot {
   return {
     tracks: [...memory!.tracks.values()],
     playlists: [...memory!.playlists.values()],
-    settings: isSettings(memory!.kv.get('settings')) ? (memory!.kv.get('settings') as Settings) : DEFAULT_SETTINGS,
+    settings: isSettings(memory!.kv.get('settings'))
+      ? normalizeSettings(memory!.kv.get('settings') as Settings)
+      : DEFAULT_SETTINGS,
     player: isPlayer(memory!.kv.get('player')) ? (memory!.kv.get('player') as PlayerPersist) : null,
     persisted,
   }

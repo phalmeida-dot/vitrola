@@ -1,10 +1,16 @@
 import { parseVideoId } from './ids'
 import { splitTitle } from './text'
 
+export type AudioTier = 'max' | 'high' | 'eco'
 export type AudioPick = { url: string; mime: string; bitrate: number }
+
+export function audioKbps(bitrate: number): number {
+  if (!Number.isFinite(bitrate) || bitrate <= 0) return 0
+  return bitrate > 2000 ? bitrate / 1000 : bitrate
+}
 export type RemoteTrack = { id: string; title: string; artist: string }
 
-export function pickAudio(data: unknown): AudioPick | null {
+export function pickAudio(data: unknown, tier: AudioTier = 'max'): AudioPick | null {
   if (!data || typeof data !== 'object') return null
   const record = data as Record<string, unknown>
   const candidates: AudioPick[] = []
@@ -35,16 +41,23 @@ export function pickAudio(data: unknown): AudioPick | null {
     }
   }
   if (!candidates.length) return null
-  candidates.sort((a, b) => {
-    const aMp4 = /mp4|m4a|aac/i.test(a.mime)
-    const bMp4 = /mp4|m4a|aac/i.test(b.mime)
-    if (aMp4 !== bMp4) {
-      if (aMp4 && a.bitrate >= b.bitrate * 0.8) return -1
-      if (bMp4 && b.bitrate >= a.bitrate * 0.8) return 1
-    }
-    return b.bitrate - a.bitrate
+  const ranked = candidates.slice().sort((a, b) => audioKbps(b.bitrate) - audioKbps(a.bitrate) || preferCodec(b.mime) - preferCodec(a.mime))
+  if (tier === 'max') return ranked[0] ?? null
+  if (tier === 'eco') {
+    const light = [...ranked].reverse().find((item) => audioKbps(item.bitrate) >= 48)
+    return light ?? ranked[ranked.length - 1] ?? null
+  }
+  return ranked.reduce((best, item) => {
+    const distance = Math.abs(audioKbps(item.bitrate) - 128)
+    const bestDistance = Math.abs(audioKbps(best.bitrate) - 128)
+    return distance < bestDistance ? item : best
   })
-  return candidates[0] ?? null
+}
+
+function preferCodec(mime: string): number {
+  if (/opus|webm/i.test(mime)) return 2
+  if (/mp4|aac|m4a/i.test(mime)) return 1
+  return 0
 }
 
 export function payloadDuration(data: unknown): number | null {
