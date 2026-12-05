@@ -348,6 +348,26 @@ html[data-save-data='1'] .park { width: 160px; height: 90px; }
 .virtual { height: min(70dvh, 720px); overflow: auto; }
 .welcome-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .welcome { display: grid; gap: 12px; align-content: start; padding-top: 8px; }
-.lyrics { max-height: 38dvh; overflow: auto; margin-top: 8px; }
+.now.is-lyrics { overflow: hidden; }
+.now.is-lyrics .art-window { width: 96px; max-height: 96px; margin: 4px auto; }
+.lyrics-slot { flex: 1; min-height: 0; overflow: auto; }
+.lyrics { margin: 0; }
 .lyrics pre { white-space: pre-wrap; font: 16px/1.45 inherit; margin: 0; }
+.labeled { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 52px; min-height: 52px; color: inherit; background: none; }
+.labeled small { font-size: 10px; letter-spacing: 0.04em; }
+.labeled.is-on { color: var(--accent); }
+.more-row { display: flex; gap: 8px; justify-content: flex-end; }
+.pl-bar { display: flex; align-items: center; gap: 8px; }
+.pl-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-width: 0; min-height: 48px; text-align: left; color: inherit; }
+.pl-toggle span { display: grid; min-width: 0; }
+.pl-toggle strong, .pl-toggle em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-toggle em { color: var(--muted); font-style: normal; font-size: 13px; }
+.pl-toggle svg { transform: rotate(-90deg); flex: none; }
+.pl-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.pl-sort { display: flex; gap: 8px; align-items: center; }
+.pl-sort select, .pl-sort .btn-ghost { min-height: 36px; }
+.playlist-page { display: flex; flex-direction: column; min-height: calc(100dvh - 132px); }
+.playlist-page .virtual { flex: 1; height: auto; min-height: 240px; }
+.vitrola-video { position: fixed; width: 180px; height: 102px; left: 0; bottom: 0; transform: translateX(-120vw); opacity: 0; pointer-events: none; z-index: 6; background: #000; }
+.vitrola-video.is-placed { transform: none; opacity: 1; }
 .btn-block { width: 100%; }

@@ -53,9 +53,7 @@ function Shell() {
   }, [nav])
 
   useEffect(() => {
-    const unlock = () => engine.warmup()
-    window.addEventListener('pointerdown', unlock, { once: true })
-    return () => window.removeEventListener('pointerdown', unlock)
+    engine.warmup()
   }, [])
 
   if (!ready) return null
@@ -83,6 +81,7 @@ function Shell() {
         </header>
         <main className="main">
           <YoutubeBanner />
+          <DirectBanner />
           {nav.panel?.t === 'settings' && <Settings />}
           {nav.panel?.t === 'playlist' && <PlaylistView id={nav.panel.id} />}
           {nav.panel?.t === 'collection' && <CollectionView by={nav.panel.by} value={nav.panel.value} />}
@@ -124,6 +123,16 @@ function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | '
     <button type="button" className={on ? 'is-on' : ''} aria-current={on ? 'page' : undefined} onClick={() => nav.goTab(tab)}>
       <Icon name={icon} />
       <span>{label}</span>
+    </button>
+  )
+}
+
+function DirectBanner() {
+  const miss = usePlayerField('directMiss')
+  if (!miss) return null
+  return (
+    <button type="button" className="handoff-banner" onClick={() => engine.useYouTubePlayer()}>
+      Áudio direto indisponível. Tocar no player do YouTube pode ter anúncio.
     </button>
   )
 }

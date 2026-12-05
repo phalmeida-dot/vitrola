@@ -1,5 +1,11 @@
 # Vitrola — relatório
 
+## Sem anúncio na primeira faixa
+
+O áudio direto não cai mais sozinho no iframe do YouTube. Se todas as instâncias falham, a música para e aparece um aviso. O player do YouTube só abre se você tocar nesse aviso. “Mostrar vídeo” pede o arquivo de vídeo da instância, num elemento `<video>`, e não o embed de youtube.com. Ao abrir o app, a lista de instâncias é checada (api.invidious.io mais uma lista embutida) e a faixa atual é resolvida antes do primeiro toque.
+
+Numa partida fria de teste, com a instância respondendo, a primeira música saiu de `<audio>` e nenhum iframe foi criado, nem o script `iframe_api`. Quando todas as instâncias recusaram, também não houve iframe; só o botão manual. Neste datacenter a instância real às vezes não manda o cabeçalho CORS, e o arquivo de áudio dela chegou a responder 403. Nesse caso não há anúncio, e também não há som, até uma instância entregar o arquivo. Anúncio ainda pode aparecer se você escolher o player do YouTube ou abrir o site do YouTube. Um service worker antigo, com o código do iframe, é descartado pelo cache `vitrola-v4`; a página recarrega quando a versão nova assume.
+
 ## Som com a tela apagada
 
 O motor principal agora é um único `<audio>` na página, fora das telas. Ele pede o arquivo a instâncias públicas, na ordem: a que você configurar, a que já respondeu, `https://eu.yt.chocolatemoo53.com` e `https://yt.chocolatemoo53.com`. A qualidade Máxima pede o maior bitrate. A URL da próxima faixa é resolvida enquanto a atual toca. Se o endereço expirar, o app pede outro. O iframe do YouTube só entra se nenhuma instância entregar arquivo, com um aviso: ali pode haver anúncio e a tela apagada pode pausar. “Tocar no YouTube” continua disponível.

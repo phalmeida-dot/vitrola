@@ -55,7 +55,7 @@ function watch(page) {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
-    if (/youtube|ytimg|googlevideo|net::ERR/i.test(text)) return
+    if (/youtube|ytimg|googlevideo|net::ERR|CORS policy|Failed to fetch|invidious|chocolatemoo|puffyan|nadeko/i.test(text)) return
     errors.push(`console: ${text}`)
   })
 }
@@ -132,11 +132,15 @@ await shot(page, 'phone-390-busca')
 await page.evaluate(() => [...document.querySelectorAll('.tabbar button')].find((button) => button.textContent?.includes('Playlists'))?.click())
 await page.waitForFunction(() => document.body.innerText.includes('Aline'))
 await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.innerText.startsWith('Aline'))?.click())
-await page.waitForFunction(() => document.body.innerText.includes('faixas, na ordem'))
+await page.waitForFunction(() => document.body.innerText.includes('faixas'))
 const firstPlaylistTitle = await page.$eval('.track-title', (el) => el.textContent)
 notes.push(`primeira da lista aberta: ${firstPlaylistTitle}`)
 await shot(page, 'phone-390-playlist')
 
+await page.click('button[aria-label="Tocar esta playlist"]')
+await page.waitForSelector('[data-mini]', { timeout: 8000 })
+await page.click('[data-mini] .mini-open')
+await page.waitForSelector('[data-now] h2')
 await page.evaluate(() => {
   window.__opened = ''
   window.open = (url) => {
@@ -246,11 +250,12 @@ await page.waitForFunction(() => document.documentElement.dataset.saveData === '
 await page.evaluate(() => [...document.querySelectorAll('h2')].find((el) => el.textContent?.includes('Qualidade do áudio'))?.scrollIntoView({ block: 'start' }))
 await shot(page, 'phone-390-qualidade')
 await page.evaluate(() => document.querySelector('[data-mini] .mini-open')?.click())
-await page.waitForSelector('button[aria-label="Mostrar vídeo"]', { timeout: 8000 })
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Mais')?.click())
+await page.waitForFunction(() => [...document.querySelectorAll('button')].some((button) => button.textContent?.includes('Mostrar vídeo')))
 const host = await page.$eval('[data-player-host]', (el) => getComputedStyle(el).display)
 if (host === 'none') errors.push('o player foi escondido com display:none')
 else notes.push('player persistente visível para o navegador')
-await page.click('button[aria-label="Mostrar vídeo"]')
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Mostrar vídeo'))?.click())
 await page.waitForFunction(() => document.body.innerText.includes('Economia de dados está ligada'), { timeout: 4000 }).catch(() => errors.push('economia de dados não impediu o vídeo'))
 const chip = await page.$eval('.mode-chip', (el) => el.textContent ?? '')
 if (!chip.includes('economia de dados')) errors.push(`chip após economia: ${chip}`)

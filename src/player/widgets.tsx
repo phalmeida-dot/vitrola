@@ -8,6 +8,7 @@ import { LyricsPanel } from './lyrics-panel'
 import { needsReview, qualityName, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
+import { pushToast } from '../ui/bus'
 import { engine, PLAYBACK_SPEEDS } from './engine'
 import { usePlayerField } from './use-player'
 
@@ -24,7 +25,37 @@ export function Stage() {
     engine.attach(slot)
     return () => slot.remove()
   }, [])
-  return <div ref={host} className="player-host" data-player-host />
+  return (
+    <>
+      <div ref={host} className="player-host" data-player-host />
+      <VideoFrame />
+    </>
+  )
+}
+
+function VideoFrame() {
+  const open = usePlayerField('videoOpen')
+  useEffect(() => {
+    const video = document.querySelector('.vitrola-video') as HTMLVideoElement | null
+    if (!video) return
+    const place = () => {
+      const art = document.querySelector('.art-window')
+      if (!open || !art) {
+        video.classList.remove('is-placed')
+        return
+      }
+      const rect = art.getBoundingClientRect()
+      video.classList.add('is-placed')
+      video.style.left = `${rect.left}px`
+      video.style.top = `${rect.top}px`
+      video.style.width = `${rect.width}px`
+      video.style.height = `${rect.height}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
+  return null
 }
 
 export function MiniPlayer() {
@@ -109,6 +140,7 @@ export function NowPlaying() {
   const speed = usePlayerField('speed')
   const mode = usePlayerField('mode')
   const videoOpen = usePlayerField('videoOpen')
+  const directMiss = usePlayerField('directMiss')
   const sleepUntil = usePlayerField('sleepUntil')
   const sleepEnd = usePlayerField('sleepEndOfTrack')
   const { tracks, toggleFavorite, settings } = useLibrary()
@@ -120,6 +152,7 @@ export function NowPlaying() {
   const { accent, ink } = useCoverAccent(track)
   const playing = status === 'playing' || status === 'loading'
   const [lyrics, setLyrics] = useState(false)
+  const [more, setMore] = useState(false)
 
   if (!open && !wide) {
     return <div className="now is-shut" ref={bindArt} />
@@ -146,7 +179,7 @@ export function NowPlaying() {
 
   return (
     <section
-      className={`now ${nav.nowOpen || wide ? 'is-open' : ''} ${videoOpen ? 'is-video' : ''}`}
+      className={`now ${nav.nowOpen || wide ? 'is-open' : ''} ${videoOpen ? 'is-video' : ''} ${lyrics ? 'is-lyrics' : ''}`}
       style={accentStyle(accent, ink)}
       data-now
       onPointerDown={onDragStart}
@@ -192,8 +225,13 @@ export function NowPlaying() {
             <button type="button" className="icon-btn xl" aria-label="Próxima" onClick={() => engine.next()}>
               <Icon name="next" />
             </button>
-            <button type="button" className={`icon-btn ${repeat !== 'off' ? 'is-on' : ''}`} aria-label={repeat === 'one' ? 'Repetir uma' : repeat === 'all' ? 'Repetir todas' : 'Repetir'} aria-pressed={repeat !== 'off'} onClick={() => engine.cycleRepeat()}>
+            <button type="button" className={`labeled ${repeat !== 'off' ? 'is-on' : ''}`} aria-label={repeat === 'one' ? 'Repetir uma faixa' : repeat === 'all' ? 'Repetir todas' : 'Repetir desligado'} aria-pressed={repeat !== 'off'} onClick={() => {
+              engine.cycleRepeat()
+              const next = engine.snap.repeat
+              pushToast(next === 'one' ? 'Repetir: uma' : next === 'all' ? 'Repetir: todas' : 'Repetir: desligado')
+            }}>
               <Icon name={repeat === 'one' ? 'repeat1' : 'repeat'} />
+              <small>{repeat === 'one' ? 'Uma' : repeat === 'all' ? 'Todas' : 'Repetir'}</small>
             </button>
           </div>
           <div className="extras">
@@ -209,10 +247,21 @@ export function NowPlaying() {
             <button type="button" className="text-btn" aria-label="Velocidade" onClick={() => cycleSpeed(speed)}>
               {String(speed).replace('.', ',')}×
             </button>
-            <button type="button" className={`icon-btn ${videoOpen ? 'is-on' : ''}`} aria-label={videoOpen ? 'Ocultar vídeo' : 'Mostrar vídeo'} aria-pressed={videoOpen} onClick={() => engine.setVideoOpen(!videoOpen)}>
-              <Icon name="video" />
-            </button>
+            <button type="button" className={`text-btn ${more ? 'is-on' : ''}`} aria-expanded={more} onClick={() => setMore((value) => !value)}>Mais</button>
           </div>
+          {more && (
+            <div className="more-row">
+              <button type="button" className="text-btn" onClick={() => {
+                if (!videoOpen && settings.saveData) {
+                  pushToast('Economia de dados está ligada. O vídeo fica oculto.')
+                  return
+                }
+                const next = !videoOpen
+                engine.setVideoOpen(next)
+                pushToast(next ? 'Vídeo: mostrando' : 'Vídeo: oculto')
+              }}>{videoOpen ? 'Ocultar vídeo' : 'Mostrar vídeo'}</button>
+            </div>
+          )}
           <div className="row-tools">
             <button type="button" className={`text-btn ${lyrics ? 'is-on' : ''}`} onClick={() => setLyrics((open) => !open)}>Letra</button>
             <button type="button" className="text-btn" onClick={() => {
@@ -222,13 +271,23 @@ export function NowPlaying() {
               })
             }}>Rádio</button>
           </div>
-          {lyrics && <LyricsPanel title={track.title} artist={track.artist} duration={total} />}
+          {lyrics && (
+            <div className="lyrics-slot">
+              <LyricsPanel title={track.title} artist={track.artist} duration={Math.round(total)} />
+            </div>
+          )}
+          {directMiss && (
+            <button type="button" className="btn-ghost" onClick={() => engine.useYouTubePlayer()}>
+              Tocar no player do YouTube
+              <small>só se você aceitar, pode ter anúncio</small>
+            </button>
+          )}
           <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>
             Tocar no YouTube
             <small>tela apagada, com os Escudos. A qualidade é a da sua conta.</small>
           </button>
           <button type="button" className="mode-chip" onClick={() => nav.openSettings()}>
-            {mode === 'audio' ? 'Áudio direto' : 'YouTube escolhe o áudio'}
+            {mode === 'embed' ? 'YouTube escolhe o áudio' : mode === 'video' ? 'Vídeo da instância' : 'Áudio direto'}
             {` · ${qualityName(settings)}`}
             {sleepUntil ? ` · ${formatTime(Math.max(0, (sleepUntil - Date.now()) / 1000))}` : ''}
             {sleepEnd ? ' · fim da faixa' : ''}

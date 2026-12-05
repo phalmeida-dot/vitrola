@@ -11,6 +11,7 @@ import { readSpotifyDump } from '../src/lib/spotify'
 import { splitTitle } from '../src/lib/text'
 import { lyricQuery } from '../src/lib/lyrics'
 import { radioQueue } from '../src/lib/radio'
+import { sortPlaylist } from '../src/lib/playlist-sort'
 import { instanceOrder } from '../src/lib/streams'
 import { formatTime, greeting } from '../src/lib/time'
 import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
@@ -291,6 +292,16 @@ describe('áudio, letra e rádio', () => {
       { id: 'd', artist: 'Outro', title: 'Longe', playCount: 9 },
     ] as Track[]
     expect(radioQueue(tracks, 'a', ['Renato Teixeira'])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('ordena a playlist sem perder a ordem original', () => {
+    const tracks = [
+      { id: 'b', title: 'Bola', artist: 'Zeca', album: 'Dois', addedAt: 2, playCount: 1 },
+      { id: 'a', title: 'Água', artist: 'Ana', album: 'Um', addedAt: 1, playCount: 4 },
+    ] as Track[]
+    expect(sortPlaylist(tracks, 'original', 'asc').map((track) => track.id)).toEqual(['b', 'a'])
+    expect(sortPlaylist(tracks, 'title', 'asc').map((track) => track.id)).toEqual(['a', 'b'])
+    expect(sortPlaylist(tracks, 'plays', 'desc').map((track) => track.id)).toEqual(['a', 'b'])
   })
 
   it('separa mais tocadas e nunca tocadas', () => {

@@ -1,5 +1,6 @@
 import { thumbnail } from '../lib/ids'
-import { instanceOrder, resolveAudio } from '../lib/streams'
+import { localPlayUrl } from '../lib/offline'
+import { refreshInstances, resolveAudio, resolvePicture, instanceOrder } from '../lib/streams'
 import { shouldPromptHandoff, watchChunk, type YoutubeHandoff } from '../lib/youtube-handoff'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
 import type { AudioQuality, RepeatMode, Track } from '../types'
@@ -19,7 +20,8 @@ export type PlayerSnapshot = {
   position: number
   duration: number
   buffered: number
-  mode: 'audio' | 'embed' | null
+  mode: 'audio' | 'video' | 'embed' | null
+  directMiss: boolean
   videoOpen: boolean
   sleepUntil: number | null
   sleepEndOfTrack: boolean
@@ -125,6 +127,7 @@ function silentWav(): string {
 
 class PlayerEngine {
   readonly audio: HTMLAudioElement
+  private video!: HTMLVideoElement
   slotElement: HTMLDivElement | null = null
   snap: PlayerSnapshot
   private yt: YTPlayer | null = null
@@ -144,7 +147,7 @@ class PlayerEngine {
   private position = 0
   private duration = 0
   private buffered = 0
-  private mode: 'audio' | 'embed' | null = null
+  private mode: 'audio' | 'video' | 'embed' | null = null
   private videoOpen = false
   private wantsPlaying = false
   private suppress = false
@@ -169,6 +172,8 @@ class PlayerEngine {
   private unlocked = false
   private glitch = 0
   private embedTold = false
+  private directMiss = false
+  private failedUrls = new Set<string>()
   private goodBases: string[] = []
   private cache = new Map<string, { url: string; at: number; tier: AudioQuality }>()
   private slotWaiters: (() => void)[] = []
@@ -180,12 +185,36 @@ class PlayerEngine {
     this.audio.setAttribute('playsinline', '')
     this.audio.className = 'vitrola-audio'
     document.body.appendChild(this.audio)
+    this.video = document.createElement('video')
+    this.video.className = 'vitrola-video'
+    this.video.playsInline = true
+    this.video.setAttribute('playsinline', '')
+    this.video.preload = 'auto'
+    document.body.appendChild(this.video)
+    this.video.addEventListener('play', () => {
+      if (this.mode !== 'video') return
+      this.status = 'playing'
+      this.directMiss = false
+      this.startTicks()
+      this.publish()
+    })
+    this.video.addEventListener('ended', () => {
+      if (this.mode === 'video') this.handleEnded()
+    })
+    this.video.addEventListener('error', () => {
+      if (this.mode !== 'video' || !this.trackId) return
+      this.hooks.onToast('O vídeo da instância falhou. O áudio continua, sem abrir o YouTube.')
+      this.videoOpen = false
+      document.documentElement.dataset.video = '0'
+      void this.tryAudioThenEmbed(this.trackId, this.position, this.gen)
+    })
     this.audio.addEventListener('ended', () => {
       if (this.mode === 'audio') this.handleEnded()
     })
     this.audio.addEventListener('play', () => {
       if (this.mode !== 'audio') return
       this.status = 'playing'
+      this.directMiss = false
       this.skips = 0
       this.glitch = 0
       this.startTicks()
@@ -261,7 +290,29 @@ class PlayerEngine {
   }
 
   warmup() {
-    void this.loadApi().catch(() => undefined)
+    void navigator.storage?.persist?.()
+    void refreshInstances().then((list) => {
+      this.goodBases = list
+    })
+  }
+
+  prime(id: string | null) {
+    void refreshInstances().then((list) => {
+      this.goodBases = list
+      if (!id || this.fresh(id)) return
+      void resolveAudio(id, this.effectiveTier(), this.bases()).then((found) => {
+        if (!found || this.trackId && this.trackId !== id && this.status === 'playing') return
+        this.rememberBase(found.base)
+        this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+      })
+    })
+  }
+
+  useYouTubePlayer() {
+    if (!this.trackId) return
+    this.directMiss = false
+    this.wantsPlaying = true
+    void this.playEmbed(this.trackId, this.position, ++this.gen)
   }
 
   restore(saved: PlayerPersist | null) {
@@ -408,13 +459,17 @@ class PlayerEngine {
     if (!this.trackId) return
     this.wantsPlaying = true
     this.unlock()
-    if (this.mode === 'audio' && this.audio.src && !this.audio.src.startsWith('data:')) {
+    if ((this.mode === 'audio' || this.mode === 'video') && this.audio.src && !this.audio.src.startsWith('data:') && !this.videoOpen) {
       void this.audio.play().catch(() => {
-        if (this.trackId) void this.playEmbed(this.trackId, this.position, this.gen)
+        if (this.trackId) void this.tryAudioThenEmbed(this.trackId, this.position, this.gen)
       })
       return
     }
-    void this.playEmbed(this.trackId, this.position, this.gen)
+    if (this.videoOpen && this.trackId) {
+      void this.playInstanceVideo(this.trackId, this.position, ++this.gen)
+      return
+    }
+    void this.tryAudioThenEmbed(this.trackId, this.position, this.gen)
   }
 
   userPause() {
@@ -422,6 +477,7 @@ class PlayerEngine {
     this.clearNudge()
     this.suppress = true
     this.audio.pause()
+    this.video.pause()
     try {
       this.yt?.pauseVideo()
     } catch {
@@ -457,7 +513,13 @@ class PlayerEngine {
     const limit = this.duration > 0 ? this.duration : Math.max(seconds, 0)
     const next = Math.min(Math.max(0, seconds), limit)
     this.position = next
-    if (this.mode === 'audio' && this.audio.src && !this.audio.src.startsWith('data:')) {
+    if (this.mode === 'video') {
+      try {
+        this.video.currentTime = next
+      } catch {
+        /* metadata not in yet */
+      }
+    } else if (this.mode === 'audio' && this.audio.src && !this.audio.src.startsWith('data:')) {
       try {
         this.audio.currentTime = next
       } catch {
@@ -585,12 +647,16 @@ class PlayerEngine {
       return
     }
     this.videoOpen = open
-    if (open && this.mode === 'audio' && this.trackId) {
-      const at = this.audio.currentTime || this.position
-      void this.playEmbed(this.trackId, at, ++this.gen)
-    } else if (!open && this.mode === 'embed' && this.trackId) {
-      const cached = this.fresh(this.trackId)
-      if (cached) void this.playAudio(this.trackId, cached, this.embedTime(), ++this.gen)
+    document.documentElement.dataset.video = open ? '1' : '0'
+    if (open && this.trackId) {
+      const at = this.mode === 'video' ? this.video.currentTime || this.position : this.audio.currentTime || this.position
+      void this.playInstanceVideo(this.trackId, at, ++this.gen)
+    } else if (!open && this.trackId) {
+      const at = this.video.currentTime || this.audio.currentTime || this.position
+      this.suppress = true
+      this.video.pause()
+      this.suppress = false
+      void this.tryAudioThenEmbed(this.trackId, at, ++this.gen)
     }
     this.publish()
     this.persistSoon()
@@ -637,13 +703,9 @@ class PlayerEngine {
     this.startTicks()
     this.publish()
     this.persistSoon()
+    this.directMiss = false
     if (this.videoOpen) {
-      void this.playEmbed(id, startSeconds, gen)
-      return
-    }
-    const cached = this.fresh(id)
-    if (cached) {
-      void this.playAudio(id, cached, startSeconds, gen)
+      void this.playInstanceVideo(id, startSeconds, gen)
       return
     }
     void this.tryAudioThenEmbed(id, startSeconds, gen)
@@ -658,6 +720,17 @@ class PlayerEngine {
   }
 
   private async tryAudioThenEmbed(id: string, start: number, gen: number) {
+    const local = await localPlayUrl(id)
+    if (gen !== this.gen) return
+    if (local) {
+      await this.playAudio(id, local, start, gen)
+      return
+    }
+    const cached = this.fresh(id)
+    if (cached) {
+      await this.playAudio(id, cached, start, gen)
+      return
+    }
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 8000)
     const found = await resolveAudio(id, this.effectiveTier(), this.bases(), controller.signal)
@@ -670,23 +743,65 @@ class PlayerEngine {
       await this.playAudio(id, found.url, start, gen)
       return
     }
-    await this.playEmbed(id, start, gen)
+    this.missDirect()
   }
 
   private async recover(id: string, start: number, gen: number) {
     this.cache.delete(id)
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 8000)
-    const found = await resolveAudio(id, this.effectiveTier(), this.bases(), controller.signal)
+    const found = await resolveAudio(id, this.effectiveTier(), this.bases(), controller.signal, this.failedUrls)
     window.clearTimeout(timer)
     if (gen !== this.gen || this.trackId !== id || !this.wantsPlaying) return
     if (found) {
+      this.failedUrls.add(found.url)
       this.rememberBase(found.base)
       this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
       await this.playAudio(id, found.url, start, gen)
       return
     }
-    await this.playEmbed(id, start, gen)
+    this.missDirect()
+  }
+
+  private missDirect() {
+    this.wantsPlaying = false
+    this.status = 'paused'
+    this.directMiss = true
+    this.mode = 'audio'
+    this.stopTicks()
+    this.hooks.onToast('Nenhuma instância entregou o áudio. O YouTube não foi aberto, para não começar com anúncio.')
+    this.publish()
+  }
+
+  private async playInstanceVideo(id: string, start: number, gen: number) {
+    const found = await resolvePicture(id, this.effectiveTier(), this.bases())
+    if (gen !== this.gen) return
+    if (!found) {
+      this.videoOpen = false
+      document.documentElement.dataset.video = '0'
+      this.hooks.onToast('Não achei um vídeo sem anúncio. O áudio segue pela instância.')
+      this.publish()
+      void this.tryAudioThenEmbed(id, start, gen)
+      return
+    }
+    this.mode = 'video'
+    this.suppress = true
+    this.audio.pause()
+    this.suppress = false
+    try {
+      this.video.src = found.url
+      await waitForMetadata(this.video)
+      if (gen !== this.gen) return
+      if (start > 0 && Number.isFinite(this.video.duration)) this.video.currentTime = Math.min(start, Math.max(0, this.video.duration - 0.25))
+      await this.video.play()
+      this.directMiss = false
+    } catch {
+      if (gen !== this.gen) return
+      this.videoOpen = false
+      document.documentElement.dataset.video = '0'
+      this.hooks.onToast('O vídeo da instância não tocou. Voltando ao áudio, sem o YouTube.')
+      void this.tryAudioThenEmbed(id, start, gen)
+    }
   }
 
   /** Swap the upcoming queue without touching the audible element. */
@@ -724,8 +839,9 @@ class PlayerEngine {
     } catch {
       this.suppress = false
       if (gen !== this.gen) return
+      this.failedUrls.add(url)
       this.cache.delete(id)
-      await this.playEmbed(id, start, gen)
+      await this.recover(id, start, gen)
     }
   }
 
@@ -930,7 +1046,10 @@ class PlayerEngine {
   }
 
   private sample() {
-    if (this.mode === 'audio') {
+    if (this.mode === 'video') {
+      this.position = this.video.currentTime || 0
+      if (Number.isFinite(this.video.duration) && this.video.duration > 0) this.duration = this.video.duration
+    } else if (this.mode === 'audio') {
       this.position = this.audio.currentTime || 0
       if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) this.duration = this.audio.duration
       try {
@@ -1043,14 +1162,6 @@ class PlayerEngine {
       /* ignore */
     }
     this.suppress = false
-  }
-
-  private embedTime(): number {
-    try {
-      return this.yt?.getCurrentTime() || this.position
-    } catch {
-      return this.position
-    }
   }
 
   private fresh(id: string): string | null {
@@ -1180,6 +1291,7 @@ class PlayerEngine {
       buffered: this.buffered,
       mode: this.mode,
       videoOpen: this.videoOpen,
+      directMiss: this.directMiss,
       sleepUntil: this.sleepUntil,
       sleepEndOfTrack: this.sleepEndOfTrack,
       handoff: this.handoff,
@@ -1188,7 +1300,7 @@ class PlayerEngine {
   }
 }
 
-function waitForMetadata(audio: HTMLAudioElement): Promise<void> {
+function waitForMetadata(audio: HTMLMediaElement): Promise<void> {
   if (audio.readyState >= 1) return Promise.resolve()
   return new Promise((resolve) => {
     const done = () => {

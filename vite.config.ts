@@ -21,6 +21,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       VitePWA({
+        injectRegister: null,
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'icons/*.png'],
         manifest: {
@@ -54,6 +55,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cacheId: 'vitrola-v4',
           clientsClaim: true,
           skipWaiting: true,
           cleanupOutdatedCaches: true,

@@ -68,7 +68,7 @@ function paths(name: IconName) {
     case 'repeat':
       return <path d="M17 2v4h4M7 22v-4H3M20 12a8 8 0 0 0-14.5-4.5L3 10M4 12a8 8 0 0 0 14.5 4.5L21 14" />
     case 'repeat1':
-      return <><path d="M17 2v4h4M7 22v-4H3M20 12a8 8 0 0 0-14.5-4.5L3 10M4 12a8 8 0 0 0 14.5 4.5L21 14" /><path d="M12 9v6" /></>
+      return <><path d="M17 2v4h4M7 22v-4H3M20 12a8 8 0 0 0-14.5-4.5L3 10M4 12a8 8 0 0 0 14.5 4.5L21 14" /><path d="M11 8.5h2.2V15" /><path d="M10.6 15h3.2" /></>
     case 'heart':
       return <path d="M12 19s-7-4.4-7-8.5A3.5 3.5 0 0 1 12 8a3.5 3.5 0 0 1 7 2.5C19 14.6 12 19 12 19Z" />
     case 'heartFill':

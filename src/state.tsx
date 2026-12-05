@@ -102,6 +102,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       })
       engine.setStreamBase(loaded.settings.streamBase)
       engine.restore(loaded.player)
+      engine.warmup()
+      engine.prime(loaded.player?.trackId ?? null)
       if (!loaded.persisted) pushToast('Não consegui gravar a discoteca neste navegador. Ela some se você fechar a aba.')
       setReady(true)
     })()

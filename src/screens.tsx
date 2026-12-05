@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { parsePlaylistId, parseVideoId } from './lib/ids'
 import { fetchOEmbed } from './lib/youtube'
 import { relatedArtists } from './lib/deezer'
+import { readHeaderOpen, readPlaylistSort, sortPlaylist, writeHeaderOpen, writePlaylistSort, type PlaylistSort, type SortDir } from './lib/playlist-sort'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
@@ -276,19 +277,60 @@ export function PlaylistView({ id }: { id: string }) {
   const nav = useNav()
   const playlist = playlists.find((item) => item.id === id)
   const [name, setName] = useState(playlist?.name ?? '')
+  const [open, setOpen] = useState(() => readHeaderOpen(id))
+  const [sort, setSort] = useState(() => readPlaylistSort(id))
   if (!playlist) return <p className="empty">Playlist não encontrada.</p>
-  const list = orderedTracks(playlist.trackIds, tracks)
+  const ordered = sortPlaylist(orderedTracks(playlist.trackIds, tracks), sort.key, sort.dir)
+  const ids = ordered.map((track) => track.id)
+  function choose(key: PlaylistSort) {
+    const next = { key, dir: sort.dir }
+    setSort(next)
+    writePlaylistSort(playlist!.id, next)
+  }
+  function flip() {
+    const dir: SortDir = sort.dir === 'asc' ? 'desc' : 'asc'
+    const next = { key: sort.key, dir }
+    setSort(next)
+    writePlaylistSort(playlist!.id, next)
+  }
   return (
-    <div className="page">
-      <input className="title-input" value={name} aria-label="Nome da playlist" onChange={(event) => setName(event.target.value)} onBlur={() => renamePlaylist(playlist.id, name)} />
-      <p className="lede">{list.length} faixas, na ordem da lista.</p>
-      <div className="row-tools">
-        <button type="button" className="btn-primary" onClick={() => engine.playIds(playlist.trackIds, 0)}>Tocar aqui</button>
-        <button type="button" className="btn-youtube" onClick={() => { engine.cueIds(playlist.trackIds, 0); engine.openOnYouTube() }}>Tocar no YouTube</button>
-        <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(playlist.trackIds, 0) }}>Aleatório</button>
-        <button type="button" className="btn-ghost" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar</button>
+    <div className="page playlist-page">
+      <div className="pl-bar">
+        <button type="button" className="pl-toggle" aria-expanded={open} onClick={() => { const next = !open; setOpen(next); writeHeaderOpen(playlist.id, next) }}>
+          <span>
+            <strong>{playlist.name}</strong>
+            <em>{ordered.length} faixas</em>
+          </span>
+          <Icon name="back" />
+        </button>
+        <button type="button" className="play-btn" aria-label="Tocar esta playlist" onClick={() => engine.playIds(ids, 0)}><Icon name="play" /></button>
       </div>
-      <TrackList tracks={list} ids={playlist.trackIds} numbered />
+      <div className="pl-sort">
+        <label>
+          Ordem
+          <select aria-label="Ordem da playlist" value={sort.key} onChange={(event) => choose(event.target.value as PlaylistSort)}>
+            <option value="original">Ordem da lista</option>
+            <option value="title">Música</option>
+            <option value="artist">Artista</option>
+            <option value="album">Álbum</option>
+            <option value="added">Data</option>
+            <option value="plays">Mais ouvidas</option>
+          </select>
+        </label>
+        <button type="button" className="btn-ghost" onClick={flip}>{sort.dir === 'asc' ? 'A–Z' : 'Z–A'}</button>
+      </div>
+      {open && (
+        <div className="pl-more">
+          <input className="title-input" value={name} aria-label="Nome da playlist" onChange={(event) => setName(event.target.value)} onBlur={() => renamePlaylist(playlist.id, name)} />
+          <p className="lede">{ordered.length} faixas, na ordem escolhida.</p>
+          <div className="row-tools">
+            <button type="button" className="btn-primary" onClick={() => engine.playIds(ids, 0)}>Tocar aqui</button>
+            <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(ids, 0) }}>Aleatório</button>
+            <button type="button" className="btn-ghost" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar</button>
+          </div>
+        </div>
+      )}
+      <TrackList tracks={ordered} ids={ids} numbered={sort.key === 'original' && sort.dir === 'asc'} />
     </div>
   )
 }
