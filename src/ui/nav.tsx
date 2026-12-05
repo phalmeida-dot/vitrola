@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
-export type Tab = 'home' | 'search' | 'music' | 'playlists'
+export type Tab = 'home' | 'search' | 'queue' | 'music' | 'playlists'
 export type Panel =
   | { t: 'playlist'; id: string }
   | { t: 'collection'; by: 'artist' | 'album' | 'genre' | 'tag'; value: string }

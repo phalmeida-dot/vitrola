@@ -120,8 +120,8 @@ export function MiniPlayer() {
         <button type="button" className={`icon-btn ${track.favorite ? 'is-hot' : ''}`} aria-label={track.favorite ? 'Tirar das favoritas' : 'Favoritar'} onClick={() => toggleFavorite(track.id)}>
           <Icon name={track.favorite ? 'heartFill' : 'heart'} />
         </button>
-        <button type="button" className="play-btn" aria-label={playing ? 'Pausar' : 'Tocar'} onClick={() => engine.toggle()}>
-          <Icon name={playing ? 'pause' : 'play'} />
+        <button type="button" className="play-btn" aria-label={status === 'loading' ? 'Carregando' : playing ? 'Pausar' : 'Tocar'} onClick={() => engine.toggle()}>
+          {status === 'loading' ? <span className="load-dot" /> : <Icon name={playing ? 'pause' : 'play'} />}
         </button>
       </div>
       <Seek compact value={position} max={duration || track.durationSec || 0} buffered={0} onChange={(value) => engine.seek(value)} />
@@ -210,7 +210,7 @@ export function NowPlaying() {
           <Seek value={position} max={total} buffered={buffered} onChange={(value) => engine.seek(value)} />
           <div className="times">
             <span>{formatTime(position)}</span>
-            <span>{formatTime(total)}</span>
+            <span>{status === 'loading' ? 'carregando…' : formatTime(total)}</span>
           </div>
           <div className="transport">
             <button type="button" className={`icon-btn ${shuffle ? 'is-on' : ''}`} aria-label={shuffle ? 'Desligar aleatório' : 'Aleatório'} aria-pressed={shuffle} onClick={() => engine.setShuffle(!shuffle)}>
@@ -219,19 +219,19 @@ export function NowPlaying() {
             <button type="button" className="icon-btn xl" aria-label="Anterior" onClick={() => engine.prev()}>
               <Icon name="prev" />
             </button>
-            <button type="button" className="play-btn xl" aria-label={playing ? 'Pausar' : 'Tocar'} onClick={() => engine.toggle()}>
-              <Icon name={playing ? 'pause' : 'play'} />
+            <button type="button" className="play-btn xl" aria-label={status === 'loading' ? 'Carregando' : playing ? 'Pausar' : 'Tocar'} onClick={() => engine.toggle()}>
+              {status === 'loading' ? <span className="load-dot" /> : <Icon name={playing ? 'pause' : 'play'} />}
             </button>
             <button type="button" className="icon-btn xl" aria-label="Próxima" onClick={() => engine.next()}>
               <Icon name="next" />
             </button>
-            <button type="button" className={`labeled ${repeat !== 'off' ? 'is-on' : ''}`} aria-label={repeat === 'one' ? 'Repetir uma faixa' : repeat === 'all' ? 'Repetir todas' : 'Repetir desligado'} aria-pressed={repeat !== 'off'} onClick={() => {
+            <button type="button" className={`icon-btn xl repeat-btn ${repeat !== 'off' ? 'is-on' : ''}`} aria-label={repeat === 'one' ? 'Repetir uma faixa' : repeat === 'all' ? 'Repetir todas' : 'Repetir desligado'} aria-pressed={repeat !== 'off'} onClick={() => {
               engine.cycleRepeat()
               const next = engine.snap.repeat
               pushToast(next === 'one' ? 'Repetir: uma' : next === 'all' ? 'Repetir: todas' : 'Repetir: desligado')
             }}>
-              <Icon name={repeat === 'one' ? 'repeat1' : 'repeat'} />
-              <small>{repeat === 'one' ? 'Uma' : repeat === 'all' ? 'Todas' : 'Repetir'}</small>
+              <Icon name="repeat" />
+              {repeat === 'one' && <span className="repeat-badge">1</span>}
             </button>
           </div>
           <div className="extras">
@@ -260,6 +260,7 @@ export function NowPlaying() {
                 engine.setVideoOpen(next)
                 pushToast(next ? 'Vídeo: mostrando' : 'Vídeo: oculto')
               }}>{videoOpen ? 'Ocultar vídeo' : 'Mostrar vídeo'}</button>
+              <button type="button" className="text-btn" onClick={() => engine.openOnYouTube()}>Abrir no YouTube</button>
             </div>
           )}
           <div className="row-tools">
@@ -277,15 +278,11 @@ export function NowPlaying() {
             </div>
           )}
           {directMiss && (
-            <button type="button" className="btn-ghost" onClick={() => engine.useYouTubePlayer()}>
+            <button type="button" className="fallback" onClick={() => engine.useYouTubePlayer()}>
               Tocar no player do YouTube
-              <small>só se você aceitar, pode ter anúncio</small>
+              <small>só se você aceitar · pode ter anúncio</small>
             </button>
           )}
-          <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>
-            Tocar no YouTube
-            <small>tela apagada, com os Escudos. A qualidade é a da sua conta.</small>
-          </button>
           <button type="button" className="mode-chip" onClick={() => nav.openSettings()}>
             {mode === 'embed' ? 'YouTube escolhe o áudio' : mode === 'video' ? 'Vídeo da instância' : 'Áudio direto'}
             {` · ${qualityName(settings)}`}

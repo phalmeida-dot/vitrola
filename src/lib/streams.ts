@@ -27,8 +27,11 @@ export function refreshInstances(): Promise<string[]> {
     const listed = await fetchInstanceList()
     const candidates = unique([...listed, ...PUBLIC_INSTANCES])
     const checks = await Promise.all(candidates.map((base) => instanceHealthy(base)))
+    candidates.forEach((base, index) => {
+      if (!checks[index]) recordInstance(base, 8000, false)
+    })
     const ok = candidates.filter((_, index) => checks[index])
-    healthy = ok.length ? ok : PUBLIC_INSTANCES.slice()
+    healthy = ok.length ? ok : rankedInstances()
     pending = null
     return healthy
   })()
@@ -92,6 +95,58 @@ export function instanceOrder(custom: string, preferred: string[]): string[] {
   return out
 }
 
+const RANK_KEY = 'vitrola-instance-rank'
+type RankRow = { ms: number; ok: number; fail: number }
+
+export function recordInstance(base: string, ms: number, ok: boolean) {
+  const all = readRank()
+  const row = all[base] ?? { ms: 4000, ok: 0, fail: 0 }
+  if (ok) {
+    row.ok += 1
+    row.ms = Math.round(row.ms * 0.4 + ms * 0.6)
+    row.fail = Math.max(0, row.fail - 1)
+  } else row.fail += 1
+  all[base] = row
+  try {
+    localStorage.setItem(RANK_KEY, JSON.stringify(all))
+  } catch {
+    /* private mode or tests without storage */
+  }
+}
+
+export function rankedInstances(custom = ''): string[] {
+  const all = readRank()
+  const bases = unique([custom, ...knownInstances()])
+  return bases
+    .filter((base) => (all[base]?.fail ?? 0) < 3 || (all[base]?.ok ?? 0) > (all[base]?.fail ?? 0))
+    .sort((a, b) => score(all[a]) - score(all[b]))
+}
+
+function score(row?: RankRow): number {
+  if (!row) return 5000
+  return row.ms + row.fail * 4000 - row.ok * 250
+}
+
+function readRank(): Record<string, RankRow> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RANK_KEY) || '{}') as Record<string, RankRow>
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+export function streamExpiry(url: string): number {
+  try {
+    const expire = Number(new URL(url).searchParams.get('expire'))
+    if (expire > 1_000_000_000) return expire * 1000 - 20_000
+  } catch {
+    /* relative or data url */
+  }
+  return Date.now() + 30 * 60 * 1000
+}
+
+/** Race the best few instances, then the rest. Each request dies after ~3s. */
 export async function resolveAudio(
   videoId: string,
   tier: AudioTier,
@@ -99,12 +154,44 @@ export async function resolveAudio(
   signal?: AbortSignal,
   skip: ReadonlySet<string> = new Set(),
 ): Promise<ResolvedAudio | null> {
-  for (const base of bases) {
+  const ordered = bases.filter(Boolean)
+  const waves = [ordered.slice(0, 3), ordered.slice(3, 8)]
+  for (const wave of waves) {
     if (signal?.aborted) return null
-    const found = await fromBase(base, videoId, tier, signal)
-    if (found && !skip.has(found.url)) return found
+    const found = await raceWave(wave, videoId, tier, signal, skip)
+    if (found) return found
   }
   return null
+}
+
+async function raceWave(
+  bases: string[],
+  videoId: string,
+  tier: AudioTier,
+  signal: AbortSignal | undefined,
+  skip: ReadonlySet<string>,
+): Promise<ResolvedAudio | null> {
+  if (!bases.length) return null
+  const stops = bases.map(() => new AbortController())
+  const onAbort = () => stops.forEach((stop) => stop.abort())
+  signal?.addEventListener('abort', onAbort)
+  try {
+    return await Promise.any(
+      bases.map((base, index) =>
+        fromBase(base, videoId, tier, mergeSignals([stops[index]!.signal, AbortSignal.timeout(3000)])).then((found) => {
+          if (!found || skip.has(found.url)) throw new Error('miss')
+          stops.forEach((stop, other) => {
+            if (other !== index) stop.abort()
+          })
+          return found
+        }),
+      ),
+    )
+  } catch {
+    return null
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+  }
 }
 
 export async function resolvePicture(
@@ -164,6 +251,15 @@ function pickPicture(data: unknown, tier: AudioTier): { url: string; mime: strin
   return pick ? { url: pick.url, mime: pick.mime } : null
 }
 
+function mergeSignals(signals: AbortSignal[]): AbortSignal {
+  const controller = new AbortController()
+  for (const signal of signals) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+  return controller.signal
+}
+
 async function fromBase(
   base: string,
   videoId: string,
@@ -171,12 +267,14 @@ async function fromBase(
   signal?: AbortSignal,
 ): Promise<ResolvedAudio | null> {
   const root = base.replace(/\/$/, '')
+  const started = Date.now()
   const paths = [
     `${root}/api/v1/videos/${videoId}?local=true`,
     `${root}/streams/${videoId}`,
     `${root}/api/v1/videos/${videoId}`,
   ]
   for (const url of paths) {
+    if (signal?.aborted) return null
     try {
       const response = await fetch(url, {
         signal,
@@ -184,10 +282,14 @@ async function fromBase(
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
       })
-      if (!response.ok) continue
+      if (!response.ok) {
+        if (response.status === 403 || response.status === 401) recordInstance(root, 8000, false)
+        continue
+      }
       const data: unknown = await response.json()
       const audio = pickAudio(data, tier)
       if (!audio) continue
+      recordInstance(root, Date.now() - started, true)
       return { url: audio.url, mime: audio.mime, duration: payloadDuration(data), base: root }
     } catch {
       continue

@@ -148,7 +148,8 @@ await page.evaluate(() => {
     return window
   }
 })
-await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Tocar no YouTube'))?.click())
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Mais')?.click())
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Abrir no YouTube'))?.click())
 const opened = await page.evaluate(() => window.__opened || '')
 if (!opened.includes('https://www.youtube.com/watch_videos?video_ids=')) errors.push(`url do YouTube inesperada: ${opened.slice(0, 120)}`)
 else notes.push(`youtube ${opened.slice(0, 90)}`)
@@ -164,7 +165,7 @@ for (const width of [1280, 1366, 1440, 1920]) {
   const box = await page.$eval('.now.is-open', (el) => {
     const rect = el.getBoundingClientRect()
     const title = el.querySelector('h2')?.getBoundingClientRect()
-    const button = [...el.querySelectorAll('button')].find((item) => item.textContent?.includes('Tocar no YouTube'))?.getBoundingClientRect()
+    const button = el.querySelector('.repeat-btn')?.getBoundingClientRect()
     return {
       right: rect.right,
       width: rect.width,

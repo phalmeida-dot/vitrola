@@ -4,6 +4,7 @@ import { fetchOEmbed } from './lib/youtube'
 import { relatedArtists } from './lib/deezer'
 import { cancelDownload, deleteAllOffline, downloadMany, offlineSnapshot, storageLine, subscribeOffline } from './lib/offline'
 import { readHeaderOpen, readPlaylistSort, sortPlaylist, writeHeaderOpen, writePlaylistSort, type PlaylistSort, type SortDir } from './lib/playlist-sort'
+import { pushHistory, readHistory } from './lib/history'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
@@ -247,6 +248,64 @@ export function Search() {
   )
 }
 
+export function QueuePage() {
+  const queue = usePlayerField('queue')
+  const index = usePlayerField('index')
+  const trackId = usePlayerField('trackId')
+  const { tracks } = useLibrary()
+  const [history, setHistory] = useState<string[]>(() => readHistory())
+  useEffect(() => {
+    if (!trackId) return
+    pushHistory(trackId)
+    setHistory(readHistory())
+  }, [trackId])
+  const byId = new Map(tracks.map((track) => [track.id, track]))
+  const current = trackId ? byId.get(trackId) : undefined
+  const upcoming = queue.slice(index + 1)
+  return (
+    <div className="page">
+      <h1>Tocando agora</h1>
+      {current ? (
+        <div className="stack">
+          <TrackRow track={current} />
+        </div>
+      ) : (
+        <p className="empty">Nada tocando. Escolha uma faixa e a fila aparece aqui.</p>
+      )}
+      <div className="section-head">
+        <h2>Fila</h2>
+        {upcoming.length > 0 && <button type="button" onClick={() => engine.clearUpcoming()}>Limpar o que vem</button>}
+      </div>
+      {upcoming.length === 0 && <p className="hint">Nada depois desta faixa.</p>}
+      <div className="stack">
+        {upcoming.map((id, offset) => {
+          const track = byId.get(id)
+          if (!track) return null
+          const at = index + 1 + offset
+          return (
+            <div key={`${id}-${at}`} className="q-row">
+              <TrackRow track={track} onPlay={() => engine.playIds(queue, at)} />
+              <div className="q-actions">
+                <button type="button" className="icon-btn" aria-label="Tocar em seguida" onClick={() => engine.playNext(id)}><Icon name="next" /></button>
+                <button type="button" className="icon-btn" aria-label="Subir na fila" onClick={() => engine.move(at, Math.max(index + 1, at - 1))}><Icon name="back" /></button>
+                <button type="button" className="icon-btn" aria-label="Descer na fila" onClick={() => engine.move(at, Math.min(queue.length - 1, at + 1))}><Icon name="back" /></button>
+                <button type="button" className="icon-btn" aria-label="Tirar da fila" onClick={() => engine.removeAt(at)}><Icon name="close" /></button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <h2>Ouvidas agora há pouco</h2>
+      <div className="stack">
+        {history.filter((id) => id !== trackId).slice(0, 12).map((id) => {
+          const track = byId.get(id)
+          return track ? <TrackRow key={id} track={track} /> : null
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function Playlists() {
   const { playlists, tracks, createPlaylist } = useLibrary()
   const nav = useNav()
@@ -309,8 +368,8 @@ export function PlaylistView({ id }: { id: string }) {
       </div>
       <div className="pl-sort">
         <label>
-          Ordem
-          <select aria-label="Ordem da playlist" value={sort.key} onChange={(event) => choose(event.target.value as PlaylistSort)}>
+          Ordenar
+          <select aria-label="Ordenar playlist" value={sort.key} onChange={(event) => choose(event.target.value as PlaylistSort)}>
             <option value="original">Ordem da lista</option>
             <option value="title">Música</option>
             <option value="artist">Artista</option>

@@ -1,6 +1,6 @@
 import { thumbnail } from '../lib/ids'
 import { localPlayUrl } from '../lib/offline'
-import { refreshInstances, resolveAudio, resolvePicture, instanceOrder } from '../lib/streams'
+import { refreshInstances, resolveAudio, resolvePicture, rankedInstances, streamExpiry } from '../lib/streams'
 import { shouldPromptHandoff, watchChunk, type YoutubeHandoff } from '../lib/youtube-handoff'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
 import type { AudioQuality, RepeatMode, Track } from '../types'
@@ -175,7 +175,7 @@ class PlayerEngine {
   private directMiss = false
   private failedUrls = new Set<string>()
   private goodBases: string[] = []
-  private cache = new Map<string, { url: string; at: number; tier: AudioQuality }>()
+  private cache = new Map<string, { url: string; at: number; tier: AudioQuality; expires: number }>()
   private slotWaiters: (() => void)[] = []
 
   constructor() {
@@ -303,7 +303,7 @@ class PlayerEngine {
       void resolveAudio(id, this.effectiveTier(), this.bases()).then((found) => {
         if (!found || this.trackId && this.trackId !== id && this.status === 'playing') return
         this.rememberBase(found.base)
-        this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+        this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier(), expires: streamExpiry(found.url) })
       })
     })
   }
@@ -603,6 +603,14 @@ class PlayerEngine {
     this.persistSoon()
   }
 
+  clearUpcoming() {
+    this.queue = this.queue.slice(0, this.index + 1)
+    if (this.orderBeforeShuffle) this.orderBeforeShuffle = this.queue.slice()
+    this.publish()
+    this.persistSoon()
+    this.hooks.onToast('O que vinha depois saiu da fila.')
+  }
+
   removeAt(index: number) {
     if (index < 0 || index >= this.queue.length) return
     const removingCurrent = index === this.index
@@ -712,7 +720,7 @@ class PlayerEngine {
   }
 
   private bases(): string[] {
-    return instanceOrder(this.streamBase, this.goodBases)
+    return rankedInstances(this.streamBase || this.goodBases[0] || '')
   }
 
   private rememberBase(base: string) {
@@ -738,7 +746,7 @@ class PlayerEngine {
     if (gen !== this.gen) return
     if (found) {
       this.rememberBase(found.base)
-      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier(), expires: streamExpiry(found.url) })
       if (found.duration) this.hooks.onDuration(id, Math.round(found.duration))
       await this.playAudio(id, found.url, start, gen)
       return
@@ -756,7 +764,7 @@ class PlayerEngine {
     if (found) {
       this.failedUrls.add(found.url)
       this.rememberBase(found.base)
-      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier(), expires: streamExpiry(found.url) })
       await this.playAudio(id, found.url, start, gen)
       return
     }
@@ -829,7 +837,7 @@ class PlayerEngine {
       this.audio.pause()
       this.audio.src = url
       this.audio.playbackRate = this.speed
-      await waitForMetadata(this.audio)
+      await waitUntilPlayable(this.audio, 3500)
       if (gen !== this.gen) return
       if (start > 0 && Number.isFinite(this.audio.duration)) {
         this.audio.currentTime = Math.min(start, Math.max(0, this.audio.duration - 0.25))
@@ -1116,15 +1124,19 @@ class PlayerEngine {
   }
 
   private queueNext(gen: number) {
-    const next = indexAfterEnd(this.index, this.queue.length, this.repeat === 'one' ? 'off' : this.repeat)
-    if (next === null) return
-    const id = this.queue[next]
-    if (!id || this.fresh(id)) return
-    void resolveAudio(id, this.effectiveTier(), this.bases()).then((found) => {
-      if (!found || gen !== this.gen) return
-      this.rememberBase(found.base)
-      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
-    })
+    let cursor = this.index
+    for (let step = 0; step < 2; step++) {
+      const next = indexAfterEnd(cursor, this.queue.length, this.repeat === 'one' ? 'off' : this.repeat)
+      if (next === null) return
+      cursor = next
+      const id = this.queue[next]
+      if (!id || this.fresh(id)) continue
+      void resolveAudio(id, this.effectiveTier(), this.bases()).then((found) => {
+        if (!found || gen !== this.gen) return
+        this.rememberBase(found.base)
+        this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier(), expires: streamExpiry(found.url) })
+      })
+    }
   }
 
   private startTicks() {
@@ -1167,7 +1179,7 @@ class PlayerEngine {
   private fresh(id: string): string | null {
     const hit = this.cache.get(id)
     if (!hit || hit.tier !== this.effectiveTier()) return null
-    if (Date.now() - hit.at > 2 * 60 * 60 * 1000) {
+    if (Date.now() > hit.expires) {
       this.cache.delete(id)
       return null
     }
@@ -1298,6 +1310,24 @@ class PlayerEngine {
       handoffPrompt: this.handoffPrompt,
     }
   }
+}
+
+function waitUntilPlayable(media: HTMLMediaElement, limit: number): Promise<void> {
+  if (media.readyState >= 2) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => finish(new Error('slow')), limit)
+    const ok = () => finish()
+    const bad = () => finish(new Error('media'))
+    function finish(error?: Error) {
+      window.clearTimeout(timer)
+      media.removeEventListener('canplay', ok)
+      media.removeEventListener('error', bad)
+      if (error) reject(error)
+      else resolve()
+    }
+    media.addEventListener('canplay', ok)
+    media.addEventListener('error', bad)
+  })
 }
 
 function waitForMetadata(audio: HTMLMediaElement): Promise<void> {

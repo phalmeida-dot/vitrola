@@ -133,14 +133,12 @@ if (seen.some((url) => url.includes('youtube.com/iframe_api'))) errors.push('o s
 console.log('cold-check', JSON.stringify(cold), 'errors', errors.length)
 
 await page.click('[data-mini] .mini-open')
-await page.waitForSelector('button.labeled')
-const label = await page.$eval('button.labeled small', (el) => el.textContent)
-if (label !== 'Repetir') errors.push(`rótulo de repetir: ${label}`)
-await page.click('button.labeled')
+await page.waitForSelector('.repeat-btn')
+await page.click('.repeat-btn')
 await page.waitForFunction(() => document.body.innerText.includes('Repetir: todas'))
 notes.push('toast de repetir ok')
 await page.setViewport({ width: 1280, height: 900 })
-const wide = await page.evaluate(() => Boolean(document.querySelector('button.labeled')))
+const wide = await page.evaluate(() => Boolean(document.querySelector('.repeat-btn')))
 notes.push(`desktop controles ${wide}`)
 
 const context = await browser.createBrowserContext()

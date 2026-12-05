@@ -12,7 +12,7 @@ import { splitTitle } from '../src/lib/text'
 import { lyricQuery } from '../src/lib/lyrics'
 import { radioQueue } from '../src/lib/radio'
 import { sortPlaylist } from '../src/lib/playlist-sort'
-import { instanceOrder } from '../src/lib/streams'
+import { instanceOrder, resolveAudio, streamExpiry } from '../src/lib/streams'
 import { formatTime, greeting } from '../src/lib/time'
 import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
@@ -278,6 +278,41 @@ describe('áudio, letra e rádio', () => {
     })
     expect(lyricQuery('Wave - Live', 'Tom Jobim')).toEqual({ title: 'Wave', artist: 'Tom Jobim' })
   })
+
+  it('a quarta instância lenta responde antes de 4s', async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+      if (/hang-[123]/.test(url)) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 20000)
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer)
+            reject(new DOMException('aborted', 'AbortError'))
+          })
+        })
+      }
+      if (url.includes('hang-4')) {
+        return new Response(JSON.stringify({
+          adaptiveFormats: [{ type: 'audio/mp4', url: 'https://cdn.example/ok.m4a?expire=2000000000', bitrate: 160000 }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response('no', { status: 404 })
+    }) as typeof fetch
+    const started = Date.now()
+    const found = await resolveAudio('abc12345678', 'max', [
+      'https://hang-1.example',
+      'https://hang-2.example',
+      'https://hang-3.example',
+      'https://hang-4.example',
+    ])
+    const elapsed = Date.now() - started
+    globalThis.fetch = original
+    expect(found?.url).toContain('ok.m4a')
+    expect(elapsed).toBeLessThan(4000)
+    expect(streamExpiry('https://cdn.example/a.m4a?expire=2000000000')).toBe(2000000000 * 1000 - 20000)
+  }, 8000)
 
   it('ordena as instâncias com a que já respondeu na frente', () => {
     expect(instanceOrder('https://minha.exemplo', ['https://eu.yt.chocolatemoo53.com'])[0]).toBe('https://minha.exemplo')

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { downloadOne, offlineSnapshot, subscribeOffline } from '../lib/offline'
 import { engine } from '../player/engine'
 import { usePlayerField } from '../player/use-player'
@@ -21,11 +21,17 @@ export function TrackRow({
   const nav = useNav()
   const active = current === track.id
   const saved = useSyncExternalStore(subscribeOffline, () => offlineSnapshot().ids.has(track.id), () => false)
+  const hold = useRef(0)
   return (
     <article className={`track ${active ? 'is-on' : ''} ${track.unavailable ? 'is-dead' : ''}`} data-track-id={track.id}>
       <button
         type="button"
         className="track-main"
+        onPointerDown={() => {
+          hold.current = window.setTimeout(() => nav.openTrack(track.id), 480)
+        }}
+        onPointerUp={() => window.clearTimeout(hold.current)}
+        onPointerLeave={() => window.clearTimeout(hold.current)}
         onClick={() => {
           if (current === track.id && status !== 'idle') {
             nav.openNow()

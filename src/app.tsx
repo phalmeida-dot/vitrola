@@ -3,7 +3,7 @@ import { loadOffline } from './lib/offline'
 import { engine } from './player/engine'
 import { usePlayerField } from './player/use-player'
 import { MiniPlayer, NowPlaying, Stage } from './player/widgets'
-import { CollectionView, Home, Music, PlaylistView, Playlists, Search, Settings, Sheets } from './screens'
+import { CollectionView, Home, Music, PlaylistView, Playlists, QueuePage, Search, Settings, Sheets } from './screens'
 import { LibraryProvider, useLibrary } from './state'
 import { onToast } from './ui/bus'
 import { Icon, Mark } from './ui/icons'
@@ -67,6 +67,7 @@ function Shell() {
         <div className="brand"><Mark /> <span>Vitrola</span></div>
         <SideButton tab="home" icon="home" label="Início" />
         <SideButton tab="search" icon="search" label="Buscar" />
+        <SideButton tab="queue" icon="queue" label="Fila" />
         <SideButton tab="music" icon="music" label="Músicas" />
         <SideButton tab="playlists" icon="list" label="Playlists" />
         <button type="button" className="side-link" onClick={() => nav.openSettings()}><Icon name="settings" /> <span>Ajustes</span></button>
@@ -89,6 +90,7 @@ function Shell() {
           {nav.panel?.t === 'collection' && <CollectionView by={nav.panel.by} value={nav.panel.value} />}
           {!nav.panel && nav.tab === 'home' && <Home />}
           {!nav.panel && nav.tab === 'search' && <Search />}
+          {!nav.panel && nav.tab === 'queue' && <QueuePage />}
           {!nav.panel && nav.tab === 'music' && <Music />}
           {!nav.panel && nav.tab === 'playlists' && <Playlists />}
         </main>
@@ -98,8 +100,9 @@ function Shell() {
       <nav className="tabbar" aria-label="Seções">
         <TabButton tab="home" icon="home" label="Início" />
         <TabButton tab="search" icon="search" label="Buscar" />
+        <TabButton tab="queue" icon="queue" label="Fila" />
         <TabButton tab="music" icon="music" label="Músicas" />
-        <TabButton tab="playlists" icon="list" label="Playlists" />
+        <TabButton tab="playlists" icon="list" label="Listas" />
       </nav>
       <Sheets />
       <YoutubeReturn />
@@ -109,7 +112,7 @@ function Shell() {
   )
 }
 
-function SideButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'music' | 'list'; label: string }) {
+function SideButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'queue' | 'music' | 'list'; label: string }) {
   const nav = useNav()
   return (
     <button type="button" className={`side-link ${nav.tab === tab && !nav.panel ? 'is-on' : ''}`} onClick={() => nav.goTab(tab)}>
@@ -118,7 +121,7 @@ function SideButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 
   )
 }
 
-function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'music' | 'list'; label: string }) {
+function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'queue' | 'music' | 'list'; label: string }) {
   const nav = useNav()
   const on = nav.tab === tab && !nav.panel
   return (
