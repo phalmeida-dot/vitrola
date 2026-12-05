@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest'
+import { accentFromId, accentFromPixels, inkFor } from '../src/lib/color'
+import { parseImport, toCsv, toJson, toUrlList } from '../src/lib/import-export'
+import { parsePlaylistId, parseVideoId } from '../src/lib/ids'
+import { pickAudio, pickTracksFromPlaylistPayload } from '../src/lib/payload'
+import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../src/lib/queue'
+import { filterTracks, sortTracks } from '../src/lib/search'
+import { sampleTracks } from '../src/lib/sample'
+import biblioteca from '../src/data/biblioteca.json'
+import { readSpotifyDump } from '../src/lib/spotify'
+import { splitTitle } from '../src/lib/text'
+import { formatTime } from '../src/lib/time'
+import type { Track } from '../src/types'
+
+describe('links do YouTube', () => {
+  it('lê os formatos comuns de link', () => {
+    expect(parseVideoId('djV11Xbc914')).toBe('djV11Xbc914')
+    expect(parseVideoId('https://youtu.be/djV11Xbc914')).toBe('djV11Xbc914')
+    expect(parseVideoId('https://www.youtube.com/watch?v=djV11Xbc914&t=12s')).toBe('djV11Xbc914')
+    expect(parseVideoId('https://m.youtube.com/watch?v=oOg5VxrRTi0')).toBe('oOg5VxrRTi0')
+    expect(parseVideoId('https://music.youtube.com/watch?v=5IsSpAOD6K8')).toBe('5IsSpAOD6K8')
+    expect(parseVideoId('https://www.youtube.com/shorts/n3nPiBai66M')).toBe('n3nPiBai66M')
+    expect(parseVideoId('https://www.youtube-nocookie.com/embed/SwYN7mTi6HM')).toBe('SwYN7mTi6HM')
+    expect(parseVideoId('ouve isso https://youtu.be/lDK9QqIzhwk agora')).toBe('lDK9QqIzhwk')
+    expect(parseVideoId('não é um link')).toBeNull()
+  })
+
+  it('separa playlist de vídeo', () => {
+    expect(parsePlaylistId('https://www.youtube.com/playlist?list=PL1234567890abcdef')).toBe('PL1234567890abcdef')
+    expect(parseVideoId('https://www.youtube.com/watch?v=djV11Xbc914&list=PL1234567890abcdef')).toBe('djV11Xbc914')
+    expect(parsePlaylistId('https://www.youtube.com/watch?v=djV11Xbc914&list=PLcurto')).toBeNull()
+  })
+})
+
+describe('títulos oficiais', () => {
+  it('tira o sufixo de clipe e o VEVO', () => {
+    expect(splitTitle('a-ha - Take On Me (Official Video) [4K]', 'a-ha')).toEqual({
+      title: 'Take On Me',
+      artist: 'a-ha',
+    })
+    expect(
+      splitTitle('Tears For Fears - Everybody Wants To Rule The World (Official Music Video)', 'TearsForFearsVEVO'),
+    ).toEqual({
+      title: 'Everybody Wants To Rule The World',
+      artist: 'Tears For Fears',
+    })
+    expect(splitTitle('Duran Duran - Hungry Like The Wolf', 'emimusic')).toEqual({
+      title: 'Hungry Like The Wolf',
+      artist: 'Duran Duran',
+    })
+  })
+})
+
+describe('fila', () => {
+  it('avança, repete e volta como um tocador', () => {
+    expect(indexAfterEnd(0, 3, 'off')).toBe(1)
+    expect(indexAfterEnd(2, 3, 'off')).toBeNull()
+    expect(indexAfterEnd(2, 3, 'all')).toBe(0)
+    expect(indexAfterEnd(1, 3, 'one')).toBe(1)
+    expect(indexAfterNext(2, 3, 'one')).toBeNull()
+    expect(indexAfterNext(2, 3, 'all')).toBe(0)
+    expect(indexAfterPrev(1, 3, 'off', 12)).toEqual({ index: 1, restart: true })
+    expect(indexAfterPrev(1, 3, 'off', 1)).toEqual({ index: 0, restart: false })
+    expect(indexAfterPrev(0, 3, 'all', 0)).toEqual({ index: 2, restart: false })
+  })
+
+  it('embaralha em volta da faixa atual e reordena', () => {
+    const ids = ['a', 'b', 'c', 'd']
+    const shuffled = shuffledAround(ids, 2, () => 0)
+    expect(shuffled[0]).toBe('c')
+    expect(shuffled).toHaveLength(4)
+    expect(new Set(shuffled)).toEqual(new Set(ids))
+    expect(moveItem(ids, 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+  })
+})
+
+describe('busca e ordem', () => {
+  const tracks = sampleTracks()
+
+  it('encontra por artista, gênero e ano sem acento', () => {
+    expect(filterTracks(tracks, { query: 'a-ha' }).map((track) => track.title)).toEqual(['Take On Me'])
+    expect(filterTracks(tracks, { query: 'new wave' })).toHaveLength(5)
+    expect(filterTracks(tracks, { query: '1986', genre: 'Rock' }).map((track) => track.artist).sort()).toEqual([
+      'Bon Jovi',
+      'Europe',
+    ])
+    expect(filterTracks(tracks, { favorite: true })).toHaveLength(3)
+  })
+
+  it('ordena por título em português', () => {
+    const titles = sortTracks(tracks, 'title').map((track) => track.title)
+    expect(titles[0]).toBe('Every Breath You Take')
+    expect(titles.at(-1)).toBe('The Final Countdown')
+  })
+})
+
+describe('importação', () => {
+  it('aceita lista, json e csv', () => {
+    expect(parseImport('https://youtu.be/djV11Xbc914\nhttps://youtu.be/SwYN7mTi6HM')).toEqual({
+      kind: 'videos',
+      ids: ['djV11Xbc914', 'SwYN7mTi6HM'],
+    })
+    expect(parseImport('https://www.youtube.com/playlist?list=PL1234567890abcdef')).toEqual({
+      kind: 'playlist',
+      playlistId: 'PL1234567890abcdef',
+    })
+    const json = parseImport(JSON.stringify(['https://youtu.be/n3nPiBai66M']))
+    expect(json).toEqual({ kind: 'videos', ids: ['n3nPiBai66M'] })
+    const bundle = parseImport(
+      JSON.stringify({
+        app: 'vitrola',
+        tracks: [{ id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha', tags: ['anos 80'] }],
+        playlists: [{ name: 'Casa', trackIds: ['djV11Xbc914'] }],
+      }),
+    )
+    expect(bundle.kind).toBe('bundle')
+    const csv = parseImport('url,title,artist,album,genre,tags,favorite\nhttps://youtu.be/9jK-NcRmVcw,The Final Countdown,Europe,The Final Countdown,Rock,anos 80|1986,sim')
+    expect(csv.kind).toBe('bundle')
+    if (csv.kind === 'bundle') {
+      expect(csv.tracks[0]).toMatchObject({ id: '9jK-NcRmVcw', artist: 'Europe', favorite: true, tags: ['anos 80', '1986'] })
+    }
+  })
+
+  it('exporta e reimporta sem perder a faixa', () => {
+    const tracks = sampleTracks().slice(0, 1)
+    const again = parseImport(toJson(tracks, []))
+    expect(again.kind).toBe('bundle')
+    const csv = parseImport(toCsv(tracks))
+    expect(csv.kind).toBe('bundle')
+    expect(toUrlList(tracks)).toContain('watch?v=djV11Xbc914')
+  })
+})
+
+describe('áudio de instância', () => {
+  it('escolhe o m4a mais alto e lê playlist', () => {
+    const audio = pickAudio({
+      audioStreams: [
+        { url: 'https://cdn.example/a', mimeType: 'audio/webm', bitrate: 160000 },
+        { url: 'https://cdn.example/b', mimeType: 'audio/mp4', bitrate: 140000 },
+      ],
+    })
+    expect(audio?.url).toBe('https://cdn.example/b')
+    const fromInv = pickAudio({
+      adaptiveFormats: [
+        { type: 'video/mp4', url: 'https://cdn.example/v', bitrate: 800000 },
+        { type: 'audio/mp4; codecs="mp4a.40.2"', url: 'https://cdn.example/c', bitrate: 128000 },
+      ],
+    })
+    expect(fromInv?.url).toBe('https://cdn.example/c')
+    expect(
+      pickTracksFromPlaylistPayload({
+        videos: [{ videoId: 'djV11Xbc914', title: 'a-ha - Take On Me (Official Video)', author: 'a-ha' }],
+      }),
+    ).toEqual([{ id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha' }])
+  })
+})
+
+describe('cor e tempo', () => {
+  it('formata duração e deriva uma cor da capa', () => {
+    expect(formatTime(65)).toBe('1:05')
+    expect(formatTime(3661)).toBe('1:01:01')
+    expect(formatTime(null)).toBe('–:––')
+    const red = new Uint8ClampedArray([220, 30, 40, 255, 210, 20, 30, 255])
+    const accent = accentFromPixels(red)
+    expect(accent).toMatch(/^#[0-9a-f]{6}$/)
+    expect(inkFor(accent!)).toBe('#fff8f5')
+    expect(accentFromId('djV11Xbc914')).toMatch(/^#/)
+  })
+})
+
+describe('biblioteca do Raphael', () => {
+  const dump = readSpotifyDump(biblioteca)
+
+  it('aceita o JSON real e mantém as duas playlists na ordem', () => {
+    expect(dump).not.toBeNull()
+    expect(dump!.tracks).toHaveLength(199)
+    const audio = dump!.groups.find((group) => group.name === 'Audiofilia')
+    const aline = dump!.groups.find((group) => group.name === 'Aline')
+    expect(audio?.trackIds).toHaveLength(100)
+    expect(aline?.trackIds).toHaveLength(100)
+    expect(audio?.trackIds[0]).toBe('8taqa6KZwyQ')
+    expect(aline?.trackIds.filter((id) => id === '43605EPCr6E')).toHaveLength(2)
+    const low = dump!.tracks.filter((track) => track.confidence === 'baixa')
+    const mid = dump!.tracks.filter((track) => track.confidence === 'media')
+    expect(low).toHaveLength(3)
+    expect(mid).toHaveLength(14)
+    expect([...low, ...mid].every((track) => track.alternative)).toBe(true)
+    expect(low.find((track) => track.artist === 'Vangelis')?.alternative?.id).toBe('lJaHCROuLQA')
+  })
+
+  it('reimporta o mesmo texto sem perder o formato', () => {
+    const plan = parseImport(JSON.stringify(biblioteca))
+    expect(plan.kind).toBe('spotify')
+    if (plan.kind === 'spotify') expect(plan.groups.map((group) => group.name).sort()).toEqual(['Aline', 'Audiofilia'])
+  })
+})
+
+describe('amostra', () => {
+  it('traz dez clipes oficiais dos anos 80', () => {
+    const tracks = sampleTracks()
+    expect(tracks).toHaveLength(10)
+    expect(new Set(tracks.map((track) => track.id)).size).toBe(10)
+    expect(tracks.every((track) => track.sample && track.url.includes('watch?v='))).toBe(true)
+    const genres = new Set(tracks.map((track: Track) => track.genre))
+    expect(genres.has('New wave')).toBe(true)
+    expect(genres.has('Rock')).toBe(true)
+  })
+})

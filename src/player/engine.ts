@@ -1,0 +1,1018 @@
+import { thumbnail } from '../lib/ids'
+import { fetchAudioFromInstance } from '../lib/youtube'
+import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
+import type { RepeatMode, Track } from '../types'
+
+export const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const
+
+export type PlayStatus = 'idle' | 'loading' | 'playing' | 'paused'
+
+export type PlayerSnapshot = {
+  queue: string[]
+  index: number
+  trackId: string | null
+  shuffle: boolean
+  repeat: RepeatMode
+  speed: number
+  status: PlayStatus
+  position: number
+  duration: number
+  buffered: number
+  mode: 'audio' | 'embed' | null
+  videoOpen: boolean
+  sleepUntil: number | null
+  sleepEndOfTrack: boolean
+}
+
+export type PlayerPersist = {
+  queue: string[]
+  index: number
+  shuffle: boolean
+  repeat: RepeatMode
+  speed: number
+  position: number
+  orderBeforeShuffle: string[] | null
+  trackId: string | null
+  videoOpen: boolean
+}
+
+type Hooks = {
+  track: (id: string) => Track | undefined
+  onCountedPlay: (id: string) => void
+  onUnavailable: (id: string) => void
+  onDuration: (id: string, sec: number) => void
+  onPersist: (snap: PlayerPersist) => void
+  onToast: (message: string) => void
+}
+
+type YTPlayer = {
+  playVideo: () => void
+  pauseVideo: () => void
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void
+  mute: () => void
+  unMute: () => void
+  loadVideoById: (opts: { videoId: string; startSeconds?: number }) => void
+  getCurrentTime: () => number
+  getDuration: () => number
+  getVideoLoadedFraction: () => number
+  setPlaybackRate: (rate: number) => void
+  getIframe: () => HTMLIFrameElement
+  destroy: () => void
+}
+
+type YTNamespace = {
+  Player: new (
+    element: HTMLElement,
+    options: {
+      width?: string
+      height?: string
+      host?: string
+      playerVars?: Record<string, string | number>
+      events?: {
+        onReady?: () => void
+        onStateChange?: (event: { data: number }) => void
+        onError?: (event: { data: number }) => void
+      }
+    },
+  ) => YTPlayer
+}
+
+declare global {
+  interface Window {
+    YT?: YTNamespace
+    onYouTubeIframeAPIReady?: () => void
+  }
+}
+
+const noopHooks: Hooks = {
+  track: () => undefined,
+  onCountedPlay: () => {},
+  onUnavailable: () => {},
+  onDuration: () => {},
+  onPersist: () => {},
+  onToast: () => {},
+}
+
+function silentWav(): string {
+  const samples = 200
+  const bytes = new Uint8Array(44 + samples)
+  const view = new DataView(bytes.buffer)
+  const write = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i)
+  }
+  write(0, 'RIFF')
+  view.setUint32(4, 36 + samples, true)
+  write(8, 'WAVE')
+  write(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, 8000, true)
+  view.setUint32(28, 8000, true)
+  view.setUint16(32, 1, true)
+  view.setUint16(34, 8, true)
+  write(36, 'data')
+  view.setUint32(40, samples, true)
+  bytes.fill(128, 44)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return `data:audio/wav;base64,${btoa(binary)}`
+}
+
+class PlayerEngine {
+  readonly audio: HTMLAudioElement
+  slotElement: HTMLDivElement | null = null
+  snap: PlayerSnapshot
+  private yt: YTPlayer | null = null
+  private ytReady = false
+  private playerPromise: Promise<void> | null = null
+  private apiPromise: Promise<void> | null = null
+  private hooks: Hooks = noopHooks
+  private listeners = new Set<() => void>()
+  private queue: string[] = []
+  private index = 0
+  private orderBeforeShuffle: string[] | null = null
+  private shuffle = false
+  private repeat: RepeatMode = 'off'
+  private speed = 1
+  private trackId: string | null = null
+  private status: PlayStatus = 'idle'
+  private position = 0
+  private duration = 0
+  private buffered = 0
+  private mode: 'audio' | 'embed' | null = null
+  private videoOpen = false
+  private wantsPlaying = false
+  private suppress = false
+  private counted = false
+  private durationSent = false
+  private skips = 0
+  private gen = 0
+  private streamBase = ''
+  private sleepUntil: number | null = null
+  private sleepEndOfTrack = false
+  private sleepTimer = 0
+  private tickTimer = 0
+  private nudgeTimer = 0
+  private persistTimer = 0
+  private lastPersist = 0
+  private wakeLock: WakeLockSentinel | null = null
+  private unlocked = false
+  private cache = new Map<string, { url: string; at: number }>()
+  private slotWaiters: (() => void)[] = []
+
+  constructor() {
+    this.audio = new Audio()
+    this.audio.preload = 'auto'
+    this.audio.preservesPitch = true
+    this.audio.addEventListener('ended', () => {
+      if (this.mode === 'audio') this.handleEnded()
+    })
+    this.audio.addEventListener('play', () => {
+      if (this.mode !== 'audio') return
+      this.status = 'playing'
+      this.skips = 0
+      this.startTicks()
+      void this.applyWakeLock()
+      this.publish()
+    })
+    this.audio.addEventListener('pause', () => {
+      if (this.mode !== 'audio' || this.suppress || this.audio.ended) return
+      this.status = 'paused'
+      this.stopTicks()
+      this.publish()
+    })
+    this.audio.addEventListener('error', () => {
+      if (this.mode !== 'audio' || !this.trackId || this.audio.src.startsWith('data:')) return
+      this.cache.delete(this.trackId)
+      if (this.wantsPlaying) void this.playEmbed(this.trackId, this.audio.currentTime || 0, this.gen)
+    })
+    this.snap = this.makeSnap()
+    document.addEventListener('visibilitychange', () => this.onVisibility())
+    this.bindSession()
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  setHooks(hooks: Hooks) {
+    this.hooks = hooks
+  }
+
+  setStreamBase(base: string) {
+    this.streamBase = base.trim()
+  }
+
+  attach(slot: HTMLDivElement) {
+    this.slotElement = slot
+    for (const waiter of this.slotWaiters.splice(0)) waiter()
+  }
+
+  warmup() {
+    void this.loadApi().catch(() => undefined)
+  }
+
+  restore(saved: PlayerPersist | null) {
+    if (!saved?.trackId) return
+    this.queue = saved.queue.length ? saved.queue.slice() : [saved.trackId]
+    this.index = Math.min(Math.max(saved.index, 0), Math.max(0, this.queue.length - 1))
+    this.shuffle = saved.shuffle
+    this.repeat = saved.repeat
+    this.speed = saved.speed || 1
+    this.audio.playbackRate = this.speed
+    this.position = saved.position || 0
+    this.orderBeforeShuffle = saved.orderBeforeShuffle
+    this.trackId = saved.trackId
+    this.videoOpen = Boolean(saved.videoOpen)
+    this.duration = this.hooks.track(saved.trackId)?.durationSec ?? 0
+    this.status = 'paused'
+    this.wantsPlaying = false
+    this.publish()
+  }
+
+  playIds(ids: string[], startIndex = 0) {
+    const queue = ids.filter(Boolean)
+    if (!queue.length) {
+      this.queue = []
+      this.index = 0
+      this.trackId = null
+      this.orderBeforeShuffle = null
+      this.userPause()
+      return
+    }
+    const index = Math.min(Math.max(0, startIndex), queue.length - 1)
+    if (this.shuffle) {
+      this.orderBeforeShuffle = queue.slice()
+      this.queue = shuffledAround(queue, index)
+      this.index = 0
+    } else {
+      this.orderBeforeShuffle = null
+      this.queue = queue
+      this.index = index
+    }
+    this.startCurrent(0)
+  }
+
+  replaceId(from: string, to: string) {
+    if (!from || !to || from === to) return
+    const wasPlaying = this.wantsPlaying && this.trackId === from
+    const at = this.position
+    const swap = (id: string) => (id === from ? to : id)
+    this.queue = this.queue.map(swap)
+    if (this.orderBeforeShuffle) this.orderBeforeShuffle = this.orderBeforeShuffle.map(swap)
+    if (this.trackId === from) this.trackId = to
+    this.cache.delete(from)
+    this.publish()
+    this.persistSoon()
+    if (wasPlaying) this.startCurrent(at)
+  }
+
+  toggle() {
+    if (!this.trackId) return
+    if (this.wantsPlaying && (this.status === 'playing' || this.status === 'loading')) this.userPause()
+    else this.resume()
+  }
+
+  resume() {
+    if (!this.trackId) return
+    this.wantsPlaying = true
+    this.unlock()
+    if (this.mode === 'audio' && this.audio.src && !this.audio.src.startsWith('data:')) {
+      void this.audio.play().catch(() => {
+        if (this.trackId) void this.playEmbed(this.trackId, this.position, this.gen)
+      })
+      return
+    }
+    void this.playEmbed(this.trackId, this.position, this.gen)
+  }
+
+  userPause() {
+    this.wantsPlaying = false
+    this.clearNudge()
+    this.suppress = true
+    this.audio.pause()
+    try {
+      this.yt?.pauseVideo()
+    } catch {
+      /* player not ready */
+    }
+    this.suppress = false
+    this.status = 'paused'
+    this.stopTicks()
+    void this.releaseWakeLock()
+    this.publish()
+    this.persistSoon()
+  }
+
+  next() {
+    const next = indexAfterNext(this.index, this.queue.length, this.repeat)
+    if (next === null) return
+    this.index = next
+    this.startCurrent(0)
+  }
+
+  prev() {
+    const decision = indexAfterPrev(this.index, this.queue.length, this.repeat, this.position)
+    if (decision.restart) {
+      this.seek(0)
+      if (this.wantsPlaying && this.status !== 'playing') this.resume()
+      return
+    }
+    this.index = decision.index
+    this.startCurrent(0)
+  }
+
+  seek(seconds: number) {
+    const limit = this.duration > 0 ? this.duration : Math.max(seconds, 0)
+    const next = Math.min(Math.max(0, seconds), limit)
+    this.position = next
+    if (this.mode === 'audio' && this.audio.src && !this.audio.src.startsWith('data:')) {
+      try {
+        this.audio.currentTime = next
+      } catch {
+        /* metadata not in yet */
+      }
+    } else {
+      try {
+        this.yt?.seekTo(next, true)
+      } catch {
+        /* ignore */
+      }
+    }
+    this.publish()
+    this.persistSoon()
+  }
+
+  setShuffle(on: boolean) {
+    if (on === this.shuffle) return
+    const current = this.queue[this.index]
+    if (on) {
+      this.orderBeforeShuffle = this.queue.slice()
+      this.queue = shuffledAround(this.queue, this.index)
+    } else if (this.orderBeforeShuffle) {
+      this.queue = this.orderBeforeShuffle
+      this.orderBeforeShuffle = null
+    }
+    this.shuffle = on
+    this.index = current ? Math.max(0, this.queue.indexOf(current)) : 0
+    this.publish()
+    this.persistSoon()
+  }
+
+  cycleRepeat() {
+    this.repeat = this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off'
+    this.publish()
+    this.persistSoon()
+  }
+
+  setSpeed(speed: number) {
+    if (!PLAYBACK_SPEEDS.includes(speed as (typeof PLAYBACK_SPEEDS)[number])) return
+    this.speed = speed
+    this.audio.playbackRate = speed
+    try {
+      this.yt?.setPlaybackRate(speed)
+    } catch {
+      /* ignore */
+    }
+    this.publish()
+    this.persistSoon()
+  }
+
+  enqueue(id: string) {
+    if (!this.trackId || !this.queue.length) {
+      this.playIds([id], 0)
+      return
+    }
+    if (this.queue.includes(id)) {
+      this.hooks.onToast('Essa faixa já está na fila.')
+      return
+    }
+    this.queue = [...this.queue, id]
+    if (this.orderBeforeShuffle) this.orderBeforeShuffle = [...this.orderBeforeShuffle, id]
+    this.hooks.onToast('Entrou no fim da fila.')
+    this.publish()
+    this.persistSoon()
+  }
+
+  playNext(id: string) {
+    if (!this.trackId || !this.queue.length) {
+      this.playIds([id], 0)
+      return
+    }
+    const current = this.trackId
+    this.queue = this.queue.filter((item) => item !== id)
+    const currentIndex = Math.max(0, this.queue.indexOf(current))
+    const at = Math.min(currentIndex + 1, this.queue.length)
+    this.queue = [...this.queue.slice(0, at), id, ...this.queue.slice(at)]
+    this.index = Math.max(0, this.queue.indexOf(current))
+    this.hooks.onToast('Vai tocar em seguida.')
+    this.publish()
+    this.persistSoon()
+  }
+
+  removeAt(index: number) {
+    if (index < 0 || index >= this.queue.length) return
+    const removingCurrent = index === this.index
+    const id = this.queue[index]
+    this.queue = this.queue.filter((_, item) => item !== index)
+    if (this.orderBeforeShuffle && id) {
+      const drop = this.orderBeforeShuffle.indexOf(id)
+      if (drop >= 0) this.orderBeforeShuffle = this.orderBeforeShuffle.filter((_, item) => item !== drop)
+    }
+    if (!this.queue.length) {
+      this.trackId = null
+      this.index = 0
+      this.userPause()
+      return
+    }
+    if (removingCurrent) {
+      this.index = Math.min(index, this.queue.length - 1)
+      if (this.wantsPlaying) this.startCurrent(0)
+      else {
+        this.trackId = this.queue[this.index] ?? null
+        this.publish()
+        this.persistSoon()
+      }
+      return
+    }
+    if (index < this.index) this.index -= 1
+    this.publish()
+    this.persistSoon()
+  }
+
+  move(from: number, to: number) {
+    const current = this.queue[this.index]
+    this.queue = moveItem(this.queue, from, to)
+    this.index = current ? Math.max(0, this.queue.indexOf(current)) : 0
+    this.publish()
+    this.persistSoon()
+  }
+
+  setVideoOpen(open: boolean) {
+    this.videoOpen = open
+    if (open && this.mode === 'audio' && this.trackId) {
+      const at = this.audio.currentTime || this.position
+      void this.playEmbed(this.trackId, at, ++this.gen)
+    } else if (!open && this.mode === 'embed' && this.trackId) {
+      const cached = this.fresh(this.trackId)
+      if (cached) void this.playAudio(this.trackId, cached, this.embedTime(), ++this.gen)
+    }
+    this.publish()
+    this.persistSoon()
+  }
+
+  setSleepMinutes(minutes: number | null) {
+    window.clearTimeout(this.sleepTimer)
+    this.sleepEndOfTrack = false
+    if (!minutes) {
+      this.sleepUntil = null
+      this.publish()
+      return
+    }
+    this.sleepUntil = Date.now() + minutes * 60_000
+    this.sleepTimer = window.setTimeout(() => {
+      this.sleepUntil = null
+      this.userPause()
+      this.hooks.onToast('O temporizador pausou a música.')
+    }, minutes * 60_000)
+    this.publish()
+  }
+
+  setSleepEndOfTrack(on: boolean) {
+    window.clearTimeout(this.sleepTimer)
+    this.sleepUntil = null
+    this.sleepEndOfTrack = on
+    this.publish()
+  }
+
+  private startCurrent(startSeconds: number) {
+    const id = this.queue[this.index]
+    if (!id) return
+    const gen = ++this.gen
+    this.trackId = id
+    this.counted = false
+    this.durationSent = false
+    this.position = startSeconds
+    this.duration = this.hooks.track(id)?.durationSec ?? 0
+    this.buffered = 0
+    this.wantsPlaying = true
+    this.status = 'loading'
+    this.unlock()
+    this.publish()
+    this.persistSoon()
+    const cached = !this.videoOpen ? this.fresh(id) : null
+    if (cached) {
+      void this.playAudio(id, cached, startSeconds, gen)
+      return
+    }
+    if (this.streamBase && !this.videoOpen) {
+      void this.tryAudioThenEmbed(id, startSeconds, gen)
+      return
+    }
+    void this.playEmbed(id, startSeconds, gen)
+  }
+
+  private async tryAudioThenEmbed(id: string, start: number, gen: number) {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 2500)
+    const found = await fetchAudioFromInstance(id, this.streamBase, controller.signal)
+    window.clearTimeout(timer)
+    if (gen !== this.gen) return
+    if (found) {
+      this.cache.set(id, { url: found.url, at: Date.now() })
+      if (found.duration) this.hooks.onDuration(id, Math.round(found.duration))
+      await this.playAudio(id, found.url, start, gen)
+      return
+    }
+    await this.playEmbed(id, start, gen)
+  }
+
+  private async playAudio(id: string, url: string, start: number, gen: number) {
+    this.mode = 'audio'
+    this.tryPauseEmbed()
+    try {
+      this.suppress = true
+      this.audio.pause()
+      this.audio.src = url
+      this.audio.playbackRate = this.speed
+      await waitForMetadata(this.audio)
+      if (gen !== this.gen) return
+      if (start > 0 && Number.isFinite(this.audio.duration)) {
+        this.audio.currentTime = Math.min(start, Math.max(0, this.audio.duration - 0.25))
+      }
+      this.suppress = false
+      await this.audio.play()
+    } catch {
+      this.suppress = false
+      if (gen !== this.gen) return
+      this.cache.delete(id)
+      await this.playEmbed(id, start, gen)
+    }
+  }
+
+  private async playEmbed(id: string, start: number, gen: number) {
+    this.mode = 'embed'
+    this.suppress = true
+    this.audio.pause()
+    this.suppress = false
+    try {
+      await this.ensurePlayer()
+    } catch {
+      if (gen !== this.gen) return
+      this.wantsPlaying = false
+      this.status = 'paused'
+      this.hooks.onToast(
+        'O player do YouTube não carregou. Se os Escudos do Brave estiverem agressivos, permita os scripts do YouTube neste site. Os anúncios continuam bloqueados.',
+      )
+      this.publish()
+      return
+    }
+    if (gen !== this.gen || this.trackId !== id || !this.wantsPlaying) return
+    try {
+      this.yt?.unMute()
+      this.yt?.loadVideoById({ videoId: id, startSeconds: Math.max(0, start) })
+      this.yt?.setPlaybackRate(this.speed)
+      this.status = 'loading'
+      this.publish()
+    } catch {
+      this.wantsPlaying = false
+      this.status = 'paused'
+      this.hooks.onToast('Não consegui começar esta faixa.')
+      this.publish()
+    }
+  }
+
+  private async ensurePlayer(): Promise<void> {
+    if (this.yt && this.ytReady) return
+    if (this.playerPromise) return this.playerPromise
+    this.playerPromise = this.buildPlayer().catch((error: unknown) => {
+      this.playerPromise = null
+      throw error
+    })
+    return this.playerPromise
+  }
+
+  private async buildPlayer(): Promise<void> {
+    await this.loadApi()
+    await this.waitSlot()
+    await this.createPlayer()
+  }
+
+  private loadApi(): Promise<void> {
+    if (window.YT?.Player) return Promise.resolve()
+    if (this.apiPromise) return this.apiPromise
+    this.apiPromise = new Promise((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        this.apiPromise = null
+        reject(new Error('timeout'))
+      }, 12000)
+      window.onYouTubeIframeAPIReady = () => {
+        window.clearTimeout(timeout)
+        resolve()
+      }
+      if (document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) return
+      const script = document.createElement('script')
+      script.src = 'https://www.youtube.com/iframe_api'
+      script.async = true
+      script.onerror = () => {
+        window.clearTimeout(timeout)
+        this.apiPromise = null
+        reject(new Error('blocked'))
+      }
+      document.head.appendChild(script)
+    })
+    return this.apiPromise
+  }
+
+  private waitSlot(): Promise<void> {
+    if (this.slotElement) return Promise.resolve()
+    return new Promise((resolve) => this.slotWaiters.push(resolve))
+  }
+
+  private createPlayer(): Promise<void> {
+    const YT = window.YT
+    const slot = this.slotElement
+    if (!YT || !slot) return Promise.reject(new Error('player'))
+    return new Promise((resolve, reject) => {
+      const mount = document.createElement('div')
+      slot.replaceChildren(mount)
+      const timeout = window.setTimeout(() => reject(new Error('player-timeout')), 15000)
+      this.yt = new YT.Player(mount, {
+        width: '100%',
+        height: '100%',
+        host: 'https://www.youtube.com',
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          disablekb: 1,
+          fs: 1,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          iv_load_policy: 3,
+          cc_load_policy: 0,
+          origin: location.origin,
+          enablejsapi: 1,
+          hl: 'pt',
+        },
+        events: {
+          onReady: () => {
+            window.clearTimeout(timeout)
+            this.ytReady = true
+            try {
+              this.yt?.setPlaybackRate(this.speed)
+            } catch {
+              /* ignore */
+            }
+            const iframe = this.safeIframe()
+            iframe?.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen')
+            iframe?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin')
+            iframe?.setAttribute('title', 'Player de vídeo do YouTube')
+            resolve()
+          },
+          onStateChange: (event) => this.onYtState(event.data),
+          onError: (event) => this.onYtError(event.data),
+        },
+      })
+    })
+  }
+
+  private onYtState(state: number) {
+    if (this.mode !== 'embed') return
+    if (state === 1) {
+      this.status = 'playing'
+      this.wantsPlaying = true
+      this.skips = 0
+      this.startTicks()
+      void this.applyWakeLock()
+    } else if (state === 2) {
+      if (this.suppress) return
+      if (document.visibilityState === 'hidden' && this.wantsPlaying) {
+        this.nudge()
+        return
+      }
+      this.status = 'paused'
+      this.stopTicks()
+    } else if (state === 0) {
+      this.handleEnded()
+      return
+    } else if (state === 3 && this.status !== 'playing') this.status = 'loading'
+    this.publish()
+  }
+
+  private onYtError(code: number) {
+    if (this.mode !== 'embed' || !this.trackId) return
+    const missing = code === 100 || code === 101 || code === 150
+    if (missing) this.hooks.onUnavailable(this.trackId)
+    this.hooks.onToast(
+      code === 100
+        ? 'Esta faixa não está mais disponível.'
+        : code === 101 || code === 150
+          ? 'O dono do vídeo não deixa tocar fora do YouTube.'
+          : 'O YouTube não conseguiu tocar esta faixa.',
+    )
+    this.skipBroken()
+  }
+
+  private skipBroken() {
+    this.skips += 1
+    if (this.skips >= Math.max(1, this.queue.length)) {
+      this.skips = 0
+      this.userPause()
+      return
+    }
+    this.index = (this.index + 1) % this.queue.length
+    this.startCurrent(0)
+  }
+
+  private handleEnded() {
+    if (this.sleepEndOfTrack) {
+      this.sleepEndOfTrack = false
+      this.userPause()
+      this.hooks.onToast('O temporizador pausou no fim da faixa.')
+      return
+    }
+    const next = indexAfterEnd(this.index, this.queue.length, this.repeat)
+    if (next === null) {
+      this.wantsPlaying = false
+      this.status = 'paused'
+      this.position = this.duration || this.position
+      this.stopTicks()
+      this.publish()
+      this.persistSoon()
+      return
+    }
+    this.index = next
+    this.startCurrent(0)
+  }
+
+  private sample() {
+    if (this.mode === 'audio') {
+      this.position = this.audio.currentTime || 0
+      if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) this.duration = this.audio.duration
+      try {
+        this.buffered = this.audio.buffered.length ? this.audio.buffered.end(this.audio.buffered.length - 1) : 0
+      } catch {
+        this.buffered = 0
+      }
+    } else if (this.yt && this.mode === 'embed') {
+      try {
+        this.position = this.yt.getCurrentTime() || 0
+        const duration = this.yt.getDuration()
+        if (duration) this.duration = duration
+        this.buffered = this.duration * (this.yt.getVideoLoadedFraction() || 0)
+      } catch {
+        /* player moved */
+      }
+    }
+    if (!this.durationSent && this.duration > 1 && this.trackId) {
+      this.durationSent = true
+      this.hooks.onDuration(this.trackId, Math.round(this.duration))
+    }
+    if (!this.counted && this.trackId) {
+      const halfway = this.duration > 0 && this.position >= this.duration * 0.5 && this.position > 8
+      if (this.position >= 30 || halfway) {
+        this.counted = true
+        this.hooks.onCountedPlay(this.trackId)
+      }
+    }
+    if (this.wantsPlaying && Date.now() - this.lastPersist > 5000) {
+      this.lastPersist = Date.now()
+      this.persistSoon()
+    }
+    this.publish()
+  }
+
+  private onVisibility() {
+    if (document.visibilityState === 'hidden') {
+      void this.releaseWakeLock()
+      if (this.wantsPlaying && this.mode === 'embed') this.nudge()
+      return
+    }
+    this.clearNudge()
+    if (this.wantsPlaying && this.status !== 'playing') {
+      try {
+        if (this.mode === 'audio') void this.audio.play()
+        else this.yt?.playVideo()
+      } catch {
+        /* ignore */
+      }
+    }
+    void this.applyWakeLock()
+  }
+
+  private nudge() {
+    if (this.nudgeTimer) return
+    let tries = 0
+    this.nudgeTimer = window.setInterval(() => {
+      tries += 1
+      if (!this.wantsPlaying || document.visibilityState === 'visible' || this.mode !== 'embed' || tries > 90) {
+        this.clearNudge()
+        return
+      }
+      try {
+        this.yt?.playVideo()
+      } catch {
+        /* ignore */
+      }
+    }, 1000)
+  }
+
+  private clearNudge() {
+    window.clearInterval(this.nudgeTimer)
+    this.nudgeTimer = 0
+  }
+
+  private startTicks() {
+    if (this.tickTimer) return
+    this.tickTimer = window.setInterval(() => this.sample(), 250)
+  }
+
+  private stopTicks() {
+    window.clearInterval(this.tickTimer)
+    this.tickTimer = 0
+  }
+
+  private unlock() {
+    if (this.unlocked) return
+    try {
+      const previous = this.audio.src
+      this.audio.src = silentWav()
+      const pending = this.audio.play()
+      this.unlocked = true
+      void pending?.catch(() => {
+        if (this.audio.src.startsWith('data:')) this.unlocked = false
+      })
+      if (previous && !previous.startsWith('data:')) this.audio.src = previous
+    } catch {
+      /* autoplay still locked */
+    }
+  }
+
+  private tryPauseEmbed() {
+    this.suppress = true
+    try {
+      this.yt?.mute()
+      this.yt?.pauseVideo()
+    } catch {
+      /* ignore */
+    }
+    this.suppress = false
+  }
+
+  private embedTime(): number {
+    try {
+      return this.yt?.getCurrentTime() || this.position
+    } catch {
+      return this.position
+    }
+  }
+
+  private fresh(id: string): string | null {
+    const hit = this.cache.get(id)
+    if (!hit) return null
+    if (Date.now() - hit.at > 2 * 60 * 60 * 1000) {
+      this.cache.delete(id)
+      return null
+    }
+    return hit.url
+  }
+
+  private safeIframe(): HTMLIFrameElement | null {
+    try {
+      return this.yt?.getIframe() ?? null
+    } catch {
+      return null
+    }
+  }
+
+  private async applyWakeLock() {
+    if (!this.wantsPlaying || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return
+    try {
+      this.wakeLock ??= await navigator.wakeLock.request('screen')
+    } catch {
+      /* the system can refuse */
+    }
+  }
+
+  private async releaseWakeLock() {
+    try {
+      await this.wakeLock?.release()
+    } catch {
+      /* ignore */
+    }
+    this.wakeLock = null
+  }
+
+  private bindSession() {
+    if (!('mediaSession' in navigator)) return
+    const bind = (action: MediaSessionAction, run: () => void) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, run)
+      } catch {
+        /* this browser skips the action */
+      }
+    }
+    bind('play', () => this.resume())
+    bind('pause', () => this.userPause())
+    bind('previoustrack', () => this.prev())
+    bind('nexttrack', () => this.next())
+    bind('seekbackward', () => this.seek(this.position - 10))
+    bind('seekforward', () => this.seek(this.position + 10))
+    bind('stop', () => this.userPause())
+    try {
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') this.seek(details.seekTime)
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private syncSession() {
+    if (!('mediaSession' in navigator) || !this.trackId) return
+    const track = this.hooks.track(this.trackId)
+    if (!track) return
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        artwork: [
+          { src: thumbnail(track.id, 'mq'), sizes: '320x180', type: 'image/jpeg' },
+          { src: thumbnail(track.id, 'hq'), sizes: '480x360', type: 'image/jpeg' },
+        ],
+      })
+      navigator.mediaSession.playbackState = this.status === 'playing' ? 'playing' : 'paused'
+      if (this.duration > 0 && this.position >= 0 && this.position <= this.duration) {
+        navigator.mediaSession.setPositionState({
+          duration: this.duration,
+          playbackRate: this.speed || 1,
+          position: Math.min(this.position, this.duration),
+        })
+      }
+    } catch {
+      /* metadata can reject a bad artwork url */
+    }
+    document.title = this.status === 'playing' ? `${track.title} · Vitrola` : 'Vitrola'
+  }
+
+  private persistSoon() {
+    window.clearTimeout(this.persistTimer)
+    this.persistTimer = window.setTimeout(() => {
+      this.hooks.onPersist({
+        queue: this.queue.slice(),
+        index: this.index,
+        shuffle: this.shuffle,
+        repeat: this.repeat,
+        speed: this.speed,
+        position: this.position,
+        orderBeforeShuffle: this.orderBeforeShuffle?.slice() ?? null,
+        trackId: this.trackId,
+        videoOpen: this.videoOpen,
+      })
+    }, 350)
+  }
+
+  private publish() {
+    this.snap = this.makeSnap()
+    for (const listener of this.listeners) listener()
+    this.syncSession()
+  }
+
+  private makeSnap(): PlayerSnapshot {
+    return {
+      queue: this.queue,
+      index: this.index,
+      trackId: this.trackId,
+      shuffle: this.shuffle,
+      repeat: this.repeat,
+      speed: this.speed,
+      status: this.status,
+      position: this.position,
+      duration: this.duration,
+      buffered: this.buffered,
+      mode: this.mode,
+      videoOpen: this.videoOpen,
+      sleepUntil: this.sleepUntil,
+      sleepEndOfTrack: this.sleepEndOfTrack,
+    }
+  }
+}
+
+function waitForMetadata(audio: HTMLAudioElement): Promise<void> {
+  if (audio.readyState >= 1) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      audio.removeEventListener('loadedmetadata', done)
+      audio.removeEventListener('error', done)
+      resolve()
+    }
+    audio.addEventListener('loadedmetadata', done)
+    audio.addEventListener('error', done)
+  })
+}
+
+export const engine = new PlayerEngine()

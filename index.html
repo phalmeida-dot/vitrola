@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14110f" />
+    <meta name="description" content="Vitrola — sua discoteca pessoal. A rede só é usada enquanto a música toca." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Vitrola" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>Vitrola</title>
+    <script>
+      try {
+        var theme = localStorage.getItem('vitrola-theme') || 'dark'
+        var dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', dark ? '#14110f' : '#f3eee7')
+      } catch (e) {}
+    </script>
+    <style>
+      html, body { margin: 0; background: #14110f; color: #f6f1ea; }
+      html[data-theme="light"], html[data-theme="light"] body { background: #f3eee7; color: #1c1412; }
+      #boot { min-height: 100dvh; display: grid; place-items: center; font: 600 28px Georgia, serif; letter-spacing: -0.03em; }
+    </style>
+  </head>
+  <body>
+    <div id="boot">Vitrola</div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

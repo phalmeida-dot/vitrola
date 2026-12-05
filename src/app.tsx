@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react'
+import { engine } from './player/engine'
+import { MiniPlayer, NowPlaying, Stage } from './player/widgets'
+import { CollectionView, Home, Music, PlaylistView, Playlists, Search, Settings, Sheets } from './screens'
+import { LibraryProvider, useLibrary } from './state'
+import { onToast } from './ui/bus'
+import { Icon, Mark } from './ui/icons'
+import { NavProvider, useNav, type Tab } from './ui/nav'
+
+export function App() {
+  return (
+    <LibraryProvider>
+      <NavProvider>
+        <Shell />
+      </NavProvider>
+    </LibraryProvider>
+  )
+}
+
+function Shell() {
+  const { ready, launch, clearLaunch } = useLibrary()
+  const nav = useNav()
+  const launched = useRef(false)
+  useEffect(() => {
+    if (!ready) return
+    document.getElementById('boot')?.remove()
+    if (launched.current) return
+    launched.current = true
+    if (launch.favoritas) nav.showFavorites()
+    if (launch.colar) nav.openImport()
+    if (launch.colar || launch.favoritas) clearLaunch()
+  }, [ready, launch, nav, clearLaunch])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable]')) return
+      if (event.key === ' ') {
+        event.preventDefault()
+        engine.toggle()
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        engine.seek(engine.snap.position + 10)
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        engine.seek(Math.max(0, engine.snap.position - 10))
+      } else if (event.key === 'Escape') nav.closeTop()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [nav])
+
+  useEffect(() => {
+    const unlock = () => engine.warmup()
+    window.addEventListener('pointerdown', unlock, { once: true })
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+
+  if (!ready) return null
+  const title = nav.panel?.t === 'settings' ? 'Ajustes' : nav.panel?.t === 'playlist' ? 'Playlist' : nav.panel?.t === 'collection' ? nav.panel.value : null
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <div className="brand"><Mark /> <span>Vitrola</span></div>
+        <SideButton tab="home" icon="home" label="Início" />
+        <SideButton tab="search" icon="search" label="Buscar" />
+        <SideButton tab="music" icon="music" label="Músicas" />
+        <SideButton tab="playlists" icon="list" label="Playlists" />
+        <button type="button" className="side-link" onClick={() => nav.openSettings()}><Icon name="settings" /> <span>Ajustes</span></button>
+      </aside>
+      <div className="maincol">
+        <header className="topbar">
+          {nav.panel ? (
+            <button type="button" className="icon-btn" aria-label="Voltar" onClick={() => nav.closeTop()}><Icon name="back" /></button>
+          ) : (
+            <div className="brand phone-brand"><Mark /> <span>Vitrola</span></div>
+          )}
+          {title && <strong className="top-title">{title}</strong>}
+          <button type="button" className="icon-btn phone-gear" aria-label="Ajustes" onClick={() => nav.openSettings()}><Icon name="settings" /></button>
+        </header>
+        <main className="main">
+          {nav.panel?.t === 'settings' && <Settings />}
+          {nav.panel?.t === 'playlist' && <PlaylistView id={nav.panel.id} />}
+          {nav.panel?.t === 'collection' && <CollectionView by={nav.panel.by} value={nav.panel.value} />}
+          {!nav.panel && nav.tab === 'home' && <Home />}
+          {!nav.panel && nav.tab === 'search' && <Search />}
+          {!nav.panel && nav.tab === 'music' && <Music />}
+          {!nav.panel && nav.tab === 'playlists' && <Playlists />}
+        </main>
+      </div>
+      <NowPlaying />
+      <MiniPlayer />
+      <nav className="tabbar" aria-label="Seções">
+        <TabButton tab="home" icon="home" label="Início" />
+        <TabButton tab="search" icon="search" label="Buscar" />
+        <TabButton tab="music" icon="music" label="Músicas" />
+        <TabButton tab="playlists" icon="list" label="Playlists" />
+      </nav>
+      <Sheets />
+      <Stage />
+      <Toasts />
+    </div>
+  )
+}
+
+function SideButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'music' | 'list'; label: string }) {
+  const nav = useNav()
+  return (
+    <button type="button" className={`side-link ${nav.tab === tab && !nav.panel ? 'is-on' : ''}`} onClick={() => nav.goTab(tab)}>
+      <Icon name={icon} /> <span>{label}</span>
+    </button>
+  )
+}
+
+function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | 'music' | 'list'; label: string }) {
+  const nav = useNav()
+  const on = nav.tab === tab && !nav.panel
+  return (
+    <button type="button" className={on ? 'is-on' : ''} aria-current={on ? 'page' : undefined} onClick={() => nav.goTab(tab)}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function Toasts() {
+  const [items, setItems] = useState<{ id: number; text: string }[]>([])
+  useEffect(() => onToast((text) => {
+    const id = Date.now() + Math.random()
+    setItems((current) => [...current.slice(-2), { id, text }])
+    window.setTimeout(() => setItems((current) => current.filter((item) => item.id !== id)), 3400)
+  }), [])
+  return (
+    <div className="toasts" aria-live="polite">
+      {items.map((item) => <p key={item.id}>{item.text}</p>)}
+    </div>
+  )
+}

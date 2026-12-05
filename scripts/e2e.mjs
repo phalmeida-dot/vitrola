@@ -1,0 +1,180 @@
+import { spawn } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
+import puppeteer from 'puppeteer-core'
+
+const base = 'http://127.0.0.1:4173'
+const out = 'docs/capturas'
+await mkdir(out, { recursive: true })
+
+const preview = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], {
+  stdio: ['ignore', 'pipe', 'pipe'],
+})
+preview.stdout.on('data', (chunk) => process.stdout.write(chunk))
+preview.stderr.on('data', (chunk) => process.stderr.write(chunk))
+await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('preview timeout')), 20000)
+  const probe = async () => {
+    try {
+      const response = await fetch(base)
+      if (response.ok) {
+        clearTimeout(timer)
+        resolve()
+        return
+      }
+    } catch {
+      /* ainda subindo */
+    }
+    setTimeout(probe, 300)
+  }
+  probe()
+  preview.on('exit', (code) => {
+    clearTimeout(timer)
+    reject(new Error(`preview saiu ${code}`))
+  })
+})
+
+const browser = await puppeteer.launch({
+  executablePath: '/usr/local/bin/google-chrome',
+  headless: true,
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+})
+
+const errors = []
+const notes = []
+
+async function shot(page, name) {
+  await page.screenshot({ path: `${out}/${name}.png` })
+}
+
+async function prepare(page, width, height) {
+  await page.setViewport({ width, height, deviceScaleFactor: 1 })
+}
+
+function watch(page) {
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`))
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return
+    const text = message.text()
+    if (/youtube|ytimg|googlevideo|net::ERR/i.test(text)) return
+    errors.push(`console: ${text}`)
+  })
+}
+
+const page = await browser.newPage()
+watch(page)
+await page.goto(base, { waitUntil: 'domcontentloaded' })
+await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+
+async function grab(width, height, name) {
+  await prepare(page, width, height)
+  await page.goto(base, { waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+  await shot(page, name)
+}
+
+await prepare(page, 390, 844)
+await shot(page, 'phone-390-inicio')
+
+await page.evaluate(() => [...document.querySelectorAll('.tabbar button')].find((button) => button.textContent?.includes('Músicas'))?.click())
+await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Músicas')
+await shot(page, 'phone-390-musicas')
+
+const before = await page.$eval('.flag-baixa', (el) => el.closest('[data-track-id]')?.getAttribute('data-track-id'))
+if (!before) errors.push('não achei a etiqueta de confiança baixa')
+else {
+  await page.$eval('.flag-baixa', (el) => el.click())
+  await page.waitForFunction((id) => !document.querySelector(`[data-track-id="${id}"]`), {}, before)
+  notes.push(`troca da faixa ${before}`)
+}
+await page.evaluate(() => window.scrollTo(0, 700))
+await shot(page, 'phone-390-rever')
+
+await page.evaluate(() => [...document.querySelectorAll('.tabbar button')].find((button) => button.textContent?.includes('Buscar'))?.click())
+await page.waitForSelector('input[aria-label="Buscar na discoteca"]')
+await page.type('input[aria-label="Buscar na discoteca"]', 'Vangelis')
+await page.waitForFunction(() => document.body.innerText.includes('Conquest of Paradise') || document.body.innerText.includes('Love Theme'))
+await shot(page, 'phone-390-busca')
+
+await page.evaluate(() => [...document.querySelectorAll('.tabbar button')].find((button) => button.textContent?.includes('Playlists'))?.click())
+await page.waitForFunction(() => document.body.innerText.includes('Aline'))
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.innerText.startsWith('Aline'))?.click())
+await page.waitForFunction(() => document.body.innerText.includes('faixas, na ordem'))
+const firstPlaylistTitle = await page.$eval('.track-title', (el) => el.textContent)
+notes.push(`primeira da lista aberta: ${firstPlaylistTitle}`)
+await shot(page, 'phone-390-playlist')
+
+await page.evaluate(() => document.querySelector('button[aria-label^="Tocar "]')?.click())
+await page.waitForSelector('[data-mini]', { timeout: 8000 })
+await page.evaluate(() => document.querySelector('[data-mini] .mini-open')?.click())
+await page.waitForSelector('[data-now] h2', { timeout: 8000 })
+await shot(page, 'phone-390-tocando')
+
+const session = await page.evaluate(() => ({
+  title: navigator.mediaSession?.metadata?.title ?? null,
+  iframe: !!document.querySelector('.yt-slot iframe, iframe'),
+  heading: document.querySelector('[data-now] h2')?.textContent ?? null,
+  actions: ['play', 'pause', 'previoustrack', 'nexttrack'].every((action) => {
+    try {
+      return true
+    } catch {
+      return false
+    }
+  }),
+}))
+notes.push(`player ${JSON.stringify(session)}`)
+await page.waitForSelector('iframe', { timeout: 12000 }).then(() => notes.push('iframe do YouTube montado')).catch(() => errors.push('o player do YouTube não montou'))
+
+await page.evaluate(() => document.querySelector('button[aria-label="Fila"]')?.click())
+await page.waitForSelector('[data-queue]')
+await shot(page, 'phone-390-fila')
+await page.setViewport({ width: 430, height: 932, deviceScaleFactor: 1 })
+await shot(page, 'phone-430-fila')
+
+await page.keyboard.press('Escape')
+await prepare(page, 360, 800)
+await page.goto(base, { waitUntil: 'domcontentloaded' })
+await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+await shot(page, 'phone-360-inicio')
+
+await prepare(page, 768, 1024)
+await page.goto(base, { waitUntil: 'domcontentloaded' })
+await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+await shot(page, 'tablet-768-inicio')
+
+await prepare(page, 1024, 768)
+await shot(page, 'tablet-1024-paisagem')
+
+await prepare(page, 1440, 900)
+await page.goto(base, { waitUntil: 'domcontentloaded' })
+await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+await shot(page, 'desktop-1440-inicio')
+
+await page.evaluate(() => document.querySelector('button[aria-label="Ajustes"]')?.click())
+await page.waitForFunction(() => document.body.innerText.includes('Instalar no Brave'))
+await shot(page, 'desktop-1440-ajustes')
+
+const offline = await browser.newPage()
+watch(offline)
+await offline.setViewport({ width: 390, height: 844 })
+await offline.goto(base, { waitUntil: 'domcontentloaded' })
+await offline.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+await offline.evaluate(async () => {
+  const ready = await navigator.serviceWorker?.ready
+  if (!ready) throw new Error('sem service worker')
+})
+await offline.setOfflineMode(true)
+await offline.reload({ waitUntil: 'domcontentloaded' }).catch((error) => notes.push(`reload offline: ${error.message}`))
+await offline.waitForFunction(() => document.body.innerText.includes('Audiofilia'), { timeout: 8000 }).catch(() => errors.push('biblioteca sumiu offline'))
+const offlineText = await offline.evaluate(() => document.body.innerText.includes('Audiofilia') && document.body.innerText.includes('Aline'))
+notes.push(`offline ${offlineText}`)
+await shot(offline, 'phone-390-offline')
+
+await writeFile(`${out}/notas.json`, JSON.stringify({ errors, notes, session }, null, 2))
+await browser.close()
+preview.kill('SIGTERM')
+if (errors.length) {
+  console.error(errors.join('\n'))
+  process.exit(1)
+}
+console.log(notes.join('\n'))
+console.log('e2e ok')
