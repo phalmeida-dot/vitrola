@@ -1,6 +1,4 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import biblioteca from '../data/biblioteca.json'
-import { readSpotifyDump, spotifyPlaylists } from './spotify'
 import { DEFAULT_SETTINGS, normalizeSettings, type Playlist, type Settings, type Track } from '../types'
 
 export type PlayerPersist = {
@@ -67,21 +65,8 @@ async function store(): Promise<void> {
 
 export async function loadLibrary(): Promise<LibrarySnapshot> {
   await store()
-  if (memory) {
-    if (memory.kv.get('seeded') !== true) seedMemory()
-    return snapshotFromMemory()
-  }
+  if (memory) return snapshotFromMemory()
   const db = database!
-  const seeded = await db.get('kv', 'seeded')
-  if (seeded !== true) {
-    const library = librarySeed()
-    const tx = db.transaction(['tracks', 'playlists', 'kv'], 'readwrite')
-    for (const track of library.tracks) await tx.objectStore('tracks').put(track)
-    for (const playlist of library.playlists) await tx.objectStore('playlists').put(playlist)
-    await tx.objectStore('kv').put(true, 'seeded')
-    await tx.objectStore('kv').put(DEFAULT_SETTINGS, 'settings')
-    await tx.done
-  }
   const [tracks, playlists, settings, player] = await Promise.all([
     db.getAll('tracks'),
     db.getAll('playlists'),
@@ -167,21 +152,6 @@ export async function clearLibrary(): Promise<void> {
   await tx.objectStore('kv').delete('player')
   await tx.objectStore('kv').put(true, 'seeded')
   await tx.done
-}
-
-function librarySeed(): { tracks: Track[]; playlists: Playlist[] } {
-  const dump = readSpotifyDump(biblioteca)
-  if (!dump) return { tracks: [], playlists: [] }
-  return { tracks: dump.tracks, playlists: spotifyPlaylists(dump.groups) }
-}
-
-function seedMemory(): void {
-  if (!memory) return
-  const library = librarySeed()
-  for (const track of library.tracks) memory.tracks.set(track.id, track)
-  for (const playlist of library.playlists) memory.playlists.set(playlist.id, playlist)
-  memory.kv.set('seeded', true)
-  memory.kv.set('settings', DEFAULT_SETTINGS)
 }
 
 function snapshotFromMemory(): LibrarySnapshot {

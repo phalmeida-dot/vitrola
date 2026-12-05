@@ -23,7 +23,14 @@ export function TrackRow({
       <button
         type="button"
         className="track-main"
-        onClick={onPlay ?? (() => engine.playIds([track.id], 0))}
+        onClick={() => {
+          if (current === track.id && status !== 'idle') {
+            nav.openNow()
+            return
+          }
+          if (onPlay) onPlay()
+          else engine.playIds([track.id], 0)
+        }}
         aria-label={`Tocar ${track.title}, ${track.artist}`}
       >
         {index != null && <span className="track-index">{index}</span>}

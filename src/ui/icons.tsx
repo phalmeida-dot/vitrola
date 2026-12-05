@@ -31,6 +31,7 @@ type IconName =
   | 'moon'
   | 'monitor'
   | 'grip'
+  | 'share'
 
 const filled = new Set<IconName>(['play', 'pause', 'heartFill'])
 
@@ -104,6 +105,8 @@ function paths(name: IconName) {
       return <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>
     case 'grip':
       return <path d="M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" strokeWidth="2.8" />
+    case 'share':
+      return <><circle cx="6.5" cy="12" r="2.2" /><circle cx="17" cy="6.5" r="2.2" /><circle cx="17" cy="17.5" r="2.2" /><path d="m8.4 11 6.4-3.4M8.4 13l6.4 3.4" /></>
     default:
       return null
   }

@@ -1,52 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { accentFromId, accentFromImage, inkFor } from '../lib/color'
 import { formatTime } from '../lib/time'
 import { useLibrary } from '../state'
+import { radioQueue } from '../lib/radio'
+import { relatedArtists } from '../lib/deezer'
+import { LyricsPanel } from './lyrics-panel'
 import { needsReview, qualityName, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
 import { engine, PLAYBACK_SPEEDS } from './engine'
 import { usePlayerField } from './use-player'
 
-let artNode: HTMLElement | null = null
-let artListener: (() => void) | null = null
-
 export function bindArt(node: HTMLElement | null) {
-  artNode = node
-  artListener?.()
+  if (node) node.dataset.cover = '1'
 }
 
 export function Stage() {
-  const nowOpen = useNav().nowOpen
-  const wide = useWide()
-  const slotRef = useRef<HTMLDivElement | null>(null)
-  const parkRef = useRef<HTMLDivElement>(null)
-  const [art, setArt] = useState<HTMLElement | null>(null)
-
+  const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const slot = document.createElement('div')
     slot.className = 'yt-slot'
-    slotRef.current = slot
-    parkRef.current?.appendChild(slot)
+    host.current?.appendChild(slot)
     engine.attach(slot)
     return () => slot.remove()
   }, [])
-
-  useEffect(() => {
-    artListener = () => setArt(artNode)
-    setArt(artNode)
-    return () => {
-      artListener = null
-    }
-  }, [])
-
-  useLayoutEffect(() => {
-    const slot = slotRef.current
-    const dest = (wide || nowOpen) && art ? art : parkRef.current
-    if (slot && dest && slot.parentElement !== dest) dest.appendChild(slot)
-  })
-
-  return <div ref={parkRef} className="park" />
+  return <div ref={host} className="player-host" data-player-host />
 }
 
 export function MiniPlayer() {
@@ -141,6 +119,7 @@ export function NowPlaying() {
   const drag = useRef(0)
   const { accent, ink } = useCoverAccent(track)
   const playing = status === 'playing' || status === 'loading'
+  const [lyrics, setLyrics] = useState(false)
 
   if (!open && !wide) {
     return <div className="now is-shut" ref={bindArt} />
@@ -234,6 +213,16 @@ export function NowPlaying() {
               <Icon name="video" />
             </button>
           </div>
+          <div className="row-tools">
+            <button type="button" className={`text-btn ${lyrics ? 'is-on' : ''}`} onClick={() => setLyrics((open) => !open)}>Letra</button>
+            <button type="button" className="text-btn" onClick={() => {
+              engine.replaceQueue(radioQueue(tracks, track.id))
+              void relatedArtists(track.artist).then((names) => {
+                if (names.length) engine.replaceQueue(radioQueue(tracks, track.id, names))
+              })
+            }}>Rádio</button>
+          </div>
+          {lyrics && <LyricsPanel title={track.title} artist={track.artist} duration={total} />}
           <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>
             Tocar no YouTube
             <small>tela apagada, com os Escudos. A qualidade é a da sua conta.</small>

@@ -1,4 +1,7 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { parsePlaylistId, parseVideoId } from './lib/ids'
+import { fetchOEmbed } from './lib/youtube'
+import { relatedArtists } from './lib/deezer'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
@@ -11,9 +14,25 @@ import { reviewIds, type GroupBy, type SortKey, type Track } from './types'
 import { Icon } from './ui/icons'
 import { useNav } from './ui/nav'
 import { orderedTracks, TrackRow } from './ui/track'
+import { VirtualRows } from './ui/virtual'
+
+const APP_URL = 'https://phalmeida-dot.github.io/vitrola/'
+
+async function shareApp() {
+  const text = 'Vitrola, a discoteca no seu aparelho. A rede só entra na hora de tocar.'
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Vitrola', text, url: APP_URL })
+      return
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${APP_URL}`)}`, '_blank', 'noopener,noreferrer')
+}
 
 export function Home() {
-  const { tracks, playlists } = useLibrary()
+  const { tracks, playlists, downloadLibrary } = useLibrary()
   const nav = useNav()
   const review = reviewIds(tracks)
     .map((id) => tracks.find((track) => track.id === id))
@@ -22,16 +41,37 @@ export function Home() {
   const ordered = sortPlaylists(playlists)
   const favorites = tracks.filter((track) => track.favorite).slice(0, 12)
   const recent = [...tracks].filter((track) => track.lastPlayedAt).sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)).slice(0, 8)
+  if (!tracks.length) {
+    return (
+      <div className="page welcome">
+        <div className="welcome-top">
+          <p className="kicker" data-greeting={greeting()} data-hour={new Date().getHours()}>{greeting()}</p>
+          <button type="button" className="icon-btn" aria-label="Compartilhar o Vitrola" onClick={() => void shareApp()}><Icon name="share" /></button>
+        </div>
+        <h1>Sua discoteca</h1>
+        <p className="lede">Este aparelho ainda não tem músicas. A biblioteca fica só aqui.</p>
+        <button type="button" className="btn-primary btn-block" onClick={() => nav.openCapture()}>Adicionar música</button>
+        <button type="button" className="btn-ghost btn-block" data-action="import" onClick={() => nav.openImport()}>Importar biblioteca</button>
+      </div>
+    )
+  }
+  const top = [...tracks].sort((a, b) => b.playCount - a.playCount).filter((track) => track.playCount > 0).slice(0, 8)
+  const never = tracks.filter((track) => track.playCount === 0).length
   return (
     <div className="page">
-      <p className="kicker" data-greeting={greeting()} data-hour={new Date().getHours()}>{greeting()}</p>
+      <div className="welcome-top">
+        <p className="kicker" data-greeting={greeting()} data-hour={new Date().getHours()}>{greeting()}</p>
+        <button type="button" className="icon-btn" aria-label="Compartilhar o Vitrola" onClick={() => void shareApp()}><Icon name="share" /></button>
+      </div>
       <h1>Sua discoteca</h1>
       <p className="lede">
         {tracks.length} faixas no aparelho. A rede só entra na hora de tocar.
       </p>
-      <button type="button" className="btn-primary btn-block" onClick={() => nav.openImport()}>
-        Colar link ou JSON
-      </button>
+      <div className="row-tools">
+        <button type="button" className="btn-primary" onClick={() => nav.openCapture()}>Adicionar música</button>
+        <button type="button" className="btn-ghost" data-action="import" onClick={() => nav.openImport()}>Importar</button>
+        <button type="button" className="btn-ghost" data-action="export" onClick={() => void downloadLibrary()}>Baixar minha biblioteca</button>
+      </div>
       <div className="playlist-grid">
         {ordered.map((playlist) => {
           const list = orderedTracks(playlist.trackIds, tracks)
@@ -79,13 +119,27 @@ export function Home() {
           </div>
         </section>
       )}
-      <p className="footnote">As 100 primeiras de Audiofilia e de Aline. O restante entra no mesmo JSON.</p>
+      <section>
+        <div className="section-head">
+          <h2>Mais tocadas</h2>
+          <button type="button" onClick={() => nav.showPlays('top')}>{top.length ? 'Ver' : 'Nenhuma ainda'}</button>
+        </div>
+        {top.length > 0 && <div className="stack">{top.slice(0, 5).map((track) => <TrackRow key={track.id} track={track} />)}</div>}
+      </section>
+      <section>
+        <div className="section-head">
+          <h2>Nunca tocadas</h2>
+          <button type="button" onClick={() => nav.showPlays('never')}>{never}</button>
+        </div>
+      </section>
+      <button type="button" className="btn-ghost" onClick={() => nav.openDiscover()}>Descobrir</button>
+      <p className="footnote">Cada aparelho tem a própria discoteca. O arquivo JSON leva as faixas, as playlists e as favoritas.</p>
     </div>
   )
 }
 
 export function Music() {
-  const { tracks } = useLibrary()
+  const { tracks, playlists } = useLibrary()
   const nav = useNav()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('artist')
@@ -93,17 +147,35 @@ export function Music() {
   const [genre, setGenre] = useState('')
   const favorite = nav.musicFocus.favorite
   const review = nav.musicFocus.review
+  const plays = nav.musicFocus.plays
+  const playlistId = nav.musicFocus.playlistId
+  const source = playlists.find((playlist) => playlist.id === playlistId)
   const genres = uniqueValues(tracks, 'genre')
-  const filtered = sortTracks(filterTracks(tracks, { query, genre: genre || undefined, favorite, review }), sort)
+  const filtered = useMemo(
+    () => sortTracks(filterTracks(tracks, {
+      query,
+      genre: genre || undefined,
+      favorite,
+      review,
+      plays: plays === 'all' ? undefined : plays,
+      ids: source ? source.trackIds : undefined,
+    }), plays === 'top' ? 'plays' : sort),
+    [tracks, query, genre, favorite, review, plays, sort, source],
+  )
   const groups = group === 'tracks' ? [] : groupTracks(filtered, group)
   return (
     <div className="page">
       <h1>Músicas</h1>
       <input className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrar por nome, artista, canal…" aria-label="Filtrar músicas" />
       <div className="chips">
-        <button type="button" className={`chip ${!favorite && !review ? 'is-on' : ''}`} onClick={() => nav.showAll()}>Todas</button>
+        <button type="button" className={`chip ${!favorite && !review && plays === 'all' && !playlistId ? 'is-on' : ''}`} onClick={() => nav.showAll()}>Todas</button>
         <button type="button" className={`chip ${favorite ? 'is-on' : ''}`} onClick={() => nav.showFavorites()}>Favoritas</button>
         <button type="button" className={`chip ${review ? 'is-on' : ''}`} onClick={() => nav.showReview()}>Para rever</button>
+        <button type="button" className={`chip ${plays === 'top' ? 'is-on' : ''}`} onClick={() => nav.showPlays('top')}>Mais tocadas</button>
+        <button type="button" className={`chip ${plays === 'never' ? 'is-on' : ''}`} onClick={() => nav.showPlays('never')}>Nunca tocadas</button>
+        {playlists.filter((playlist) => playlist.id !== 'playlist-favoritas').map((playlist) => (
+          <button key={playlist.id} type="button" className={`chip ${playlistId === playlist.id ? 'is-on' : ''}`} onClick={() => nav.showPlaylist(playlistId === playlist.id ? '' : playlist.id)}>{playlist.name}</button>
+        ))}
         {genres.map((item) => (
           <button key={item} type="button" className={`chip ${genre === item ? 'is-on' : ''}`} onClick={() => setGenre(genre === item ? '' : item)}>{item}</button>
         ))}
@@ -285,7 +357,7 @@ export function Settings() {
       </section>
       <section>
         <h2>Qualidade do áudio</h2>
-        <p className="hint">O padrão é a melhor opção que dá para pedir. No player incorporado e na aba do YouTube, setPlaybackQuality, suggestedQuality e vq são ignorados: o bitrate segue a rede e a conta. Com uma instância de áudio direto, o Vitrola escolhe o arquivo.</p>
+        <p className="hint">O som padrão sai de um áudio HTML5, pedido a instâncias públicas (eu.yt.chocolatemoo53.com e, se ela falhar, yt.chocolatemoo53.com). Máxima pede o maior bitrate. O player do YouTube só entra se nenhuma instância devolver um arquivo, e aí pode haver anúncio e a tela apagada pode pausar. No app instalado, os Escudos do Brave não bloqueiam anúncio dentro do iframe como bloqueiam em youtube.com. youtube-nocookie e setPlaybackQuality não tiram anúncio.</p>
         <div className="chips" role="radiogroup" aria-label="Qualidade do áudio">
           {([
             ['max', 'Máxima'],
@@ -315,6 +387,7 @@ export function Settings() {
         <p className="hint">O arquivo da discoteca é uma lista JSON com youtubeId, playlist, posicaoNaPlaylist, confianca e alternativa. As próximas faixas entram nesse mesmo formato. Também aceita links, CSV e o backup do Vitrola.</p>
         <div className="row-tools">
           <button type="button" className="btn-primary" onClick={() => nav.openImport()}>Importar</button>
+          <button type="button" className="btn-ghost" data-action="export" onClick={() => void library.downloadLibrary()}>Baixar minha biblioteca</button>
           <button type="button" className="btn-ghost" onClick={() => library.exportJson()}>JSON</button>
           <button type="button" className="btn-ghost" onClick={() => library.exportCsv()}>CSV</button>
           <button type="button" className="btn-ghost" onClick={() => library.exportUrls()}>Links</button>
@@ -344,6 +417,8 @@ export function Sheets() {
       <div className="sheet" role="dialog" aria-modal="true">
         <div className="sheet-grab" />
         {sheet.name === 'import' && <ImportSheet />}
+        {sheet.name === 'capture' && <CaptureSheet />}
+        {sheet.name === 'discover' && <DiscoverSheet />}
         {sheet.name === 'track' && <TrackSheet id={sheet.id} />}
         {sheet.name === 'edit' && <EditSheet id={sheet.id} />}
         {sheet.name === 'add' && <AddSheet id={sheet.id} />}
@@ -370,16 +445,16 @@ function ImportSheet() {
   const [text, setText] = useState('')
   const [result, setResult] = useState('')
   const [busy, setBusy] = useState(false)
-  async function run(value: string) {
+  async function run(mode: 'merge' | 'replace') {
     setBusy(true)
-    const outcome = await importText(value)
+    const outcome = await importText(text, mode)
     setResult(outcome.message || summary(outcome))
     setBusy(false)
   }
   return (
     <>
       <h2>Importar</h2>
-      <p className="hint">Cole links, um JSON de faixas com youtubeId ou o backup do Vitrola.</p>
+      <p className="hint">Cole links ou o arquivo vitrola-biblioteca. Mesclar soma sem repetir o vídeo. Substituir apaga a discoteca deste aparelho e fica só com o arquivo.</p>
       <textarea className="field area" value={text} onChange={(event) => setText(event.target.value)} placeholder="https://youtu.be/… ou o arquivo JSON" aria-label="Conteúdo para importar" />
       <div className="row-tools">
         <button type="button" className="btn-ghost" onClick={() => void navigator.clipboard.readText().then(setText).catch(() => setResult('Não consegui ler a área de transferência. Cole no campo.'))}>Colar</button>
@@ -388,12 +463,124 @@ function ImportSheet() {
           <input type="file" accept=".json,.csv,.txt,application/json,text/plain" hidden onChange={(event) => {
             const file = event.target.files?.[0]
             if (!file) return
-            void file.text().then((value) => { setText(value); return run(value) })
+            void file.text().then(setText)
           }} />
         </label>
-        <button type="button" className="btn-primary" disabled={busy || !text.trim()} onClick={() => void run(text)}>{busy ? 'Importando…' : 'Importar'}</button>
+        <button type="button" className="btn-primary" data-import="merge" disabled={busy || !text.trim()} onClick={() => void run('merge')}>{busy ? 'Importando…' : 'Mesclar'}</button>
+        <button type="button" className="btn-ghost" data-import="replace" disabled={busy || !text.trim()} onClick={() => void run('replace')}>Substituir</button>
       </div>
-      {result && <p className="hint">{result}</p>}
+      {result && <p className="hint" data-import-result>{result}</p>}
+    </>
+  )
+}
+
+function CaptureSheet() {
+  const { tracks, addSavedTrack, playlists, addToPlaylist } = useLibrary()
+  const nav = useNav()
+  const [link, setLink] = useState(nav.captureSeed)
+  const [title, setTitle] = useState('')
+  const [artist, setArtist] = useState('')
+  const [note, setNote] = useState('')
+  const [playlistId, setPlaylistId] = useState('')
+  async function lookup() {
+    const id = parseVideoId(link)
+    if (!id) {
+      setNote('Não reconheci um link do YouTube.')
+      return
+    }
+    if (tracks.some((track) => track.id === id)) {
+      setNote('Essa música já está na discoteca.')
+      return
+    }
+    const meta = await fetchOEmbed(id)
+    if (meta.ok) {
+      setTitle(meta.title)
+      setArtist(meta.artist)
+      setNote(parsePlaylistId(link) ? 'O vídeo foi lido. A playlist do link entra em Importar, se você tiver chave ou instância.' : 'Confira o nome antes de salvar.')
+    } else {
+      setTitle('')
+      setArtist('')
+      setNote('O YouTube não devolveu o nome. Você pode preencher e salvar assim mesmo.')
+    }
+  }
+  function save() {
+    const id = parseVideoId(link)
+    if (!id) {
+      setNote('Não reconheci um link do YouTube.')
+      return
+    }
+    if (tracks.some((track) => track.id === id)) {
+      setNote('Essa música já está na discoteca.')
+      return
+    }
+    const added = addSavedTrack({ id, title: title.trim() || 'Sem título', artist: artist.trim() || 'Artista desconhecido' })
+    if (added && playlistId) addToPlaylist(playlistId, id)
+    setNote(added ? 'Música salva neste aparelho.' : 'Essa música já está na discoteca.')
+  }
+  return (
+    <>
+      <h2>Adicionar música</h2>
+      <input className="field" value={link} onChange={(event) => setLink(event.target.value)} placeholder="Link do YouTube" aria-label="Link do YouTube" />
+      <button type="button" className="btn-ghost" onClick={() => void lookup()}>Buscar nome</button>
+      <label className="stack-label">Música<input className="field" value={title} onChange={(event) => setTitle(event.target.value)} aria-label="Título" /></label>
+      <label className="stack-label">Artista<input className="field" value={artist} onChange={(event) => setArtist(event.target.value)} aria-label="Artista" /></label>
+      <label className="stack-label">Playlist
+        <select className="field" value={playlistId} aria-label="Playlist" onChange={(event) => setPlaylistId(event.target.value)}>
+          <option value="">Não colocar em playlist</option>
+          {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
+        </select>
+      </label>
+      <button type="button" className="btn-primary" onClick={save}>Salvar</button>
+      {note && <p className="hint">{note}</p>}
+      <button type="button" className="btn-ghost" onClick={() => nav.closeTop()}>Fechar</button>
+    </>
+  )
+}
+
+function DiscoverSheet() {
+  const { tracks } = useLibrary()
+  const ranked = [...tracks].sort((a, b) => b.playCount - a.playCount || a.title.localeCompare(b.title, 'pt-BR'))
+  const names = [...new Set(ranked.map((track) => track.artist))].slice(0, 4)
+  const [related, setRelated] = useState<string[]>([])
+  const [note, setNote] = useState('Sugestões a partir do que você mais ouve.')
+  const lead = names[0] || ''
+  useEffect(() => {
+    if (!lead) return
+    let gone = false
+    void relatedArtists(lead).then((found) => {
+      if (gone) return
+      if (found.length) {
+        setRelated(found)
+        setNote('O Deezer respondeu por JSONP. Dá para ouvir no YouTube; adicionar pede o link do vídeo.')
+      }
+    }).catch(() => {
+      if (!gone) setNote('O Deezer não respondeu. As sugestões são só da sua discoteca.')
+    })
+    return () => {
+      gone = true
+    }
+  }, [lead])
+  const ideas = names.flatMap((artist) => tracks.filter((track) => track.artist === artist && track.playCount === 0).slice(0, 3))
+  return (
+    <>
+      <h2>Descobrir</h2>
+      <p className="hint">{note}</p>
+      {related.length > 0 && <p className="hint">Artistas próximos no Deezer: {related.join(', ')}.</p>}
+      <div className="stack">
+        {ideas.map((track) => (
+          <div key={track.id} className="row-tools">
+            <span>{track.title} · {track.artist}</span>
+            <button type="button" onClick={() => engine.playIds([track.id], 0)}>Ouvir</button>
+          </div>
+        ))}
+        {!ideas.length && <p className="empty">Quando a discoteca crescer, as faixas ainda não ouvidas dos seus artistas aparecem aqui.</p>}
+      </div>
+      {related.map((name) => (
+        <p key={name} className="hint">
+          {name}{' '}
+          <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">ouvir no YouTube</a>
+        </p>
+      ))}
     </>
   )
 }
@@ -509,12 +696,23 @@ function ExplainSheet() {
 function TrackList({ tracks, ids, numbered = false }: { tracks: Track[]; ids?: string[]; numbered?: boolean }) {
   if (!tracks.length) return <p className="empty">Nada por aqui.</p>
   const playIds = ids ?? tracks.map((track) => track.id)
+  if (tracks.length < 40) {
+    return (
+      <div className="stack">
+        {tracks.map((track, index) => (
+          <TrackRow key={`${track.id}-${index}`} track={track} index={numbered ? index + 1 : undefined} onPlay={() => engine.playIds(playIds, index)} />
+        ))}
+      </div>
+    )
+  }
   return (
-    <div className="stack">
-      {tracks.map((track, index) => (
-        <TrackRow key={`${track.id}-${index}`} track={track} index={numbered ? index + 1 : undefined} onPlay={() => engine.playIds(playIds, index)} />
-      ))}
-    </div>
+    <VirtualRows
+      count={tracks.length}
+      render={(index) => {
+        const track = tracks[index]!
+        return <TrackRow track={track} index={numbered ? index + 1 : undefined} onPlay={() => engine.playIds(playIds, index)} />
+      }}
+    />
   )
 }
 

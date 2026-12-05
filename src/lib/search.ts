@@ -9,15 +9,21 @@ export type TrackFilters = {
   tag?: string
   favorite?: boolean
   review?: boolean
+  plays?: 'top' | 'never'
+  ids?: Iterable<string>
 }
 
 export function filterTracks(tracks: Track[], filters: TrackFilters): Track[] {
   const tokens = normalize(filters.query || '')
     .split(/\s+/)
     .filter(Boolean)
+  const only = filters.ids ? new Set(filters.ids) : null
   return tracks.filter((track) => {
     if (filters.favorite && !track.favorite) return false
     if (filters.review && !needsReview(track)) return false
+    if (filters.plays === 'top' && track.playCount <= 0) return false
+    if (filters.plays === 'never' && track.playCount > 0) return false
+    if (only && !only.has(track.id)) return false
     if (filters.genre && track.genre !== filters.genre) return false
     if (filters.artist && track.artist !== filters.artist) return false
     if (filters.album && track.album !== filters.album) return false

@@ -13,11 +13,13 @@ export type Sheet =
   | { name: 'sleep' }
   | { name: 'queue' }
   | { name: 'explain' }
+  | { name: 'capture' }
+  | { name: 'discover' }
   | { name: 'confirm'; title: string; body: string; ok: string; danger?: boolean; run: () => void }
 
 type Layer = { k: 'panel'; panel: Panel } | { k: 'now' } | { k: 'sheet'; sheet: Sheet }
 
-type MusicFocus = { review: boolean; favorite: boolean }
+type MusicFocus = { review: boolean; favorite: boolean; plays: 'all' | 'top' | 'never'; playlistId: string }
 
 type NavValue = {
   tab: Tab
@@ -40,7 +42,12 @@ type NavValue = {
   confirm: (opts: { title: string; body: string; ok: string; danger?: boolean; run: () => void }) => void
   showReview: () => void
   showFavorites: () => void
+  showPlays: (plays: 'top' | 'never') => void
+  showPlaylist: (playlistId: string) => void
   showAll: () => void
+  openCapture: (seed?: string) => void
+  openDiscover: () => void
+  captureSeed: string
   closeTop: () => void
 }
 
@@ -49,7 +56,8 @@ const NavContext = createContext<NavValue | null>(null)
 export function NavProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<Tab>('home')
   const [layers, setLayers] = useState<Layer[]>([])
-  const [musicFocus, setMusicFocus] = useState<MusicFocus>({ review: false, favorite: false })
+  const [musicFocus, setMusicFocus] = useState<MusicFocus>({ review: false, favorite: false, plays: 'all', playlistId: '' })
+  const [captureSeed, setCaptureSeed] = useState('')
   const layersRef = useRef(layers)
   const skipping = useRef(0)
   layersRef.current = layers
@@ -104,16 +112,30 @@ export function NavProvider({ children }: { children: ReactNode }) {
     openSleep: () => push({ k: 'sheet', sheet: { name: 'sleep' } }),
     openQueue: () => push({ k: 'sheet', sheet: { name: 'queue' } }),
     openExplain: () => push({ k: 'sheet', sheet: { name: 'explain' } }),
+    openCapture: (seed = '') => {
+      setCaptureSeed(seed)
+      push({ k: 'sheet', sheet: { name: 'capture' } })
+    },
+    openDiscover: () => push({ k: 'sheet', sheet: { name: 'discover' } }),
+    captureSeed,
     confirm: (opts) => push({ k: 'sheet', sheet: { name: 'confirm', ...opts } }),
     showReview: () => {
-      setMusicFocus({ review: true, favorite: false })
+      setMusicFocus({ review: true, favorite: false, plays: 'all', playlistId: '' })
       goTab('music')
     },
     showFavorites: () => {
-      setMusicFocus({ review: false, favorite: true })
+      setMusicFocus({ review: false, favorite: true, plays: 'all', playlistId: '' })
       goTab('music')
     },
-    showAll: () => setMusicFocus({ review: false, favorite: false }),
+    showPlays: (plays) => {
+      setMusicFocus({ review: false, favorite: false, plays, playlistId: '' })
+      goTab('music')
+    },
+    showPlaylist: (playlistId) => {
+      setMusicFocus({ review: false, favorite: false, plays: 'all', playlistId })
+      goTab('music')
+    },
+    showAll: () => setMusicFocus({ review: false, favorite: false, plays: 'all', playlistId: '' }),
     closeTop: () => {
       if (!layersRef.current.length) return
       history.back()

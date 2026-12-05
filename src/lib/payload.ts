@@ -21,7 +21,7 @@ export function pickAudio(data: unknown, tier: AudioTier = 'max'): AudioPick | n
     candidates.push({
       url,
       mime: type || 'audio/mp4',
-      bitrate: typeof bitrate === 'number' ? bitrate : 0,
+      bitrate: typeof bitrate === 'number' ? bitrate : Number(bitrate) || 0,
     })
   }
   if (Array.isArray(record.audioStreams)) {

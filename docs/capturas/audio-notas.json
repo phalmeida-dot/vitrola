@@ -1,0 +1,17 @@
+{
+  "errors": [],
+  "notes": [
+    "tocando {\"paused\":false,\"time\":0.209406,\"title\":\"Linda Juventude\"}",
+    "aberto {\"paused\":false,\"time\":0.237134,\"heading\":\"Linda Juventude\"}",
+    "minimizado {\"paused\":false,\"time\":0.250964}",
+    "escondido {\"paused\":false,\"time\":0.952193,\"state\":\"hidden\"}",
+    "lifecycle indisponível: Protocol error (Page.setWebLifecycleState): Unidentified lifecycle state",
+    "depois do fim {\"title\":\"Planeta Sonho\",\"paused\":false} antes Linda Juventude",
+    "letra {\"paused\":false,\"time\":0.364695,\"text\":\"Buscando a letra…\"}",
+    "exportado vitrola-biblioteca-2026-12-05.json",
+    "perfil limpo 199 faixas novas · lista “Audiofilia”",
+    "perfil limpo manteve a biblioteca",
+    "instância real {\"status\":200,\"cors\":\"*\"}",
+    "tempo inicial do elemento 0"
+  ]
+}

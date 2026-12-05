@@ -10,7 +10,8 @@ import {
   saveTrack,
 } from './lib/db'
 import { downloadText, parseImport, toCsv, toJson, toUrlList, type LooseTrack } from './lib/import-export'
-import { thumbnail, watchUrl } from './lib/ids'
+import { libraryFilename, shareOrDownload } from './lib/share-file'
+import { parseVideoId, thumbnail, watchUrl } from './lib/ids'
 import { mergePlaylistIds, playlistIdFor, type SpotifyGroup } from './lib/spotify'
 import { fetchOEmbed, fetchPlaylistByApi, fetchPlaylistByInstance } from './lib/youtube'
 import { engine, type PlayerPersist } from './player/engine'
@@ -32,14 +33,16 @@ type LibraryValue = {
   tracks: Track[]
   playlists: Playlist[]
   settings: Settings
-  launch: { colar: boolean; favoritas: boolean }
+  launch: { colar: boolean; favoritas: boolean; capture: string }
   clearLaunch: () => void
   setTheme: (theme: Settings['theme']) => void
   setApiKey: (apiKey: string) => void
   setStreamBase: (streamBase: string) => void
   setQuality: (quality: Settings['quality']) => void
   setSaveData: (saveData: boolean) => void
-  importText: (text: string) => Promise<ImportResult>
+  importText: (text: string, mode?: 'merge' | 'replace') => Promise<ImportResult>
+  downloadLibrary: () => Promise<void>
+  addSavedTrack: (input: { id: string; title: string; artist: string }) => boolean
   updateTrack: (id: string, patch: Partial<Track>) => void
   removeTrack: (id: string) => void
   removeSamples: () => void
@@ -65,7 +68,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [tracks, setTracks] = useState<Track[]>([])
   const [playlists, setPlaylists] = useState<Playlist[]>([])
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  const [launch, setLaunch] = useState({ colar: false, favoritas: false })
+  const [launch, setLaunch] = useState({ colar: false, favoritas: false, capture: '' })
   const tracksRef = useRef(tracks)
   const playlistsRef = useRef(playlists)
   const settingsRef = useRef(settings)
@@ -86,8 +89,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setSettings(loaded.settings)
       setPersisted(loaded.persisted)
       const params = new URLSearchParams(location.search)
-      const shared = [params.get('text'), params.get('url'), params.get('title')].filter(Boolean).join('\n')
-      setLaunch({ colar: params.get('colar') === '1', favoritas: params.get('ver') === 'favoritas' })
+      const sharedLink = [params.get('url'), params.get('text')].find((value) => value && parseVideoId(value)) || ''
+      setLaunch({ colar: params.get('colar') === '1', favoritas: params.get('ver') === 'favoritas', capture: sharedLink })
       if ([...params.keys()].length) history.replaceState(null, '', location.pathname)
       engine.setHooks({
         track: (id) => tracksRef.current.find((track) => track.id === id),
@@ -99,10 +102,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       })
       engine.setStreamBase(loaded.settings.streamBase)
       engine.restore(loaded.player)
-      if (shared.trim()) {
-        const result = await importRaw(shared)
-        pushToast(result.message || summary(result))
-      }
       if (!loaded.persisted) pushToast('Não consegui gravar a discoteca neste navegador. Ela some se você fechar a aba.')
       setReady(true)
     })()
@@ -392,13 +391,37 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     playlists,
     settings,
     launch,
-    clearLaunch: () => setLaunch({ colar: false, favoritas: false }),
+    clearLaunch: () => setLaunch({ colar: false, favoritas: false, capture: '' }),
     setTheme: (theme) => writeSettings({ ...settingsRef.current, theme }),
     setApiKey: (apiKey) => writeSettings({ ...settingsRef.current, apiKey }),
     setStreamBase: (streamBase) => writeSettings({ ...settingsRef.current, streamBase }),
     setQuality: (quality) => writeSettings({ ...settingsRef.current, quality }),
     setSaveData: (saveData) => writeSettings({ ...settingsRef.current, saveData }),
-    importText: (text) => importRaw(text),
+    importText: async (text, mode = 'merge') => {
+      if (mode === 'replace') {
+        await clearLibrary()
+        tracksRef.current = []
+        playlistsRef.current = []
+        setTracks([])
+        setPlaylists([])
+      }
+      const result = await importRaw(text)
+      await Promise.all([
+        ...tracksRef.current.map((track) => saveTrack(track)),
+        ...playlistsRef.current.map((playlist) => savePlaylist(playlist)),
+      ])
+      return result
+    },
+    downloadLibrary: async () => {
+      const json = toJson(tracksRef.current, playlistsRef.current)
+      const how = await shareOrDownload(libraryFilename(), json)
+      pushToast(how === 'shared' ? 'Biblioteca pronta para enviar.' : 'Arquivo da biblioteca baixado.')
+    },
+    addSavedTrack: ({ id, title, artist }) => {
+      if (tracksRef.current.some((track) => track.id === id)) return false
+      putTrack(makeTrack(id, { title, artist, needsMeta: false }))
+      return true
+    },
     updateTrack: (id, patch) => patchTrack(id, patch),
     removeTrack: (id) => {
       tracksRef.current = tracksRef.current.filter((track) => track.id !== id)
@@ -438,7 +461,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     },
     toggleFavorite: (id) => {
       const current = tracksRef.current.find((track) => track.id === id)
-      if (current) putTrack({ ...current, favorite: !current.favorite })
+      if (!current) return
+      const favorite = !current.favorite
+      putTrack({ ...current, favorite })
+      const existing = playlistsRef.current.find((playlist) => playlist.id === 'playlist-favoritas')
+      const trackIds = favorite
+        ? [...(existing?.trackIds ?? []).filter((item) => item !== id), id]
+        : (existing?.trackIds ?? []).filter((item) => item !== id)
+      putPlaylist({
+        id: 'playlist-favoritas',
+        name: 'Favoritas',
+        trackIds,
+        createdAt: existing?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+        sample: false,
+      })
     },
     swapAlternative: (id) => swapAlternative(id),
     createPlaylist: (name) => {

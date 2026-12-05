@@ -9,6 +9,9 @@ import { sampleTracks } from '../src/lib/sample'
 import biblioteca from '../src/data/biblioteca.json'
 import { readSpotifyDump } from '../src/lib/spotify'
 import { splitTitle } from '../src/lib/text'
+import { lyricQuery } from '../src/lib/lyrics'
+import { radioQueue } from '../src/lib/radio'
+import { instanceOrder } from '../src/lib/streams'
 import { formatTime, greeting } from '../src/lib/time'
 import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
@@ -263,6 +266,40 @@ describe('biblioteca do Raphael', () => {
     const plan = parseImport(JSON.stringify(biblioteca))
     expect(plan.kind).toBe('spotify')
     if (plan.kind === 'spotify') expect(plan.groups.map((group) => group.name).sort()).toEqual(['Aline', 'Audiofilia'])
+  })
+})
+
+describe('áudio, letra e rádio', () => {
+  it('limpa o título antes de pedir a letra', () => {
+    expect(lyricQuery('Tocando Em Frente (Remastered)', 'Almir Sater feat. Alguém')).toEqual({
+      title: 'Tocando Em Frente',
+      artist: 'Almir Sater',
+    })
+    expect(lyricQuery('Wave - Live', 'Tom Jobim')).toEqual({ title: 'Wave', artist: 'Tom Jobim' })
+  })
+
+  it('ordena as instâncias com a que já respondeu na frente', () => {
+    expect(instanceOrder('https://minha.exemplo', ['https://eu.yt.chocolatemoo53.com'])[0]).toBe('https://minha.exemplo')
+    expect(instanceOrder('', [])[0]).toBe('https://eu.yt.chocolatemoo53.com')
+  })
+
+  it('monta o rádio sem tirar a faixa atual da frente', () => {
+    const tracks = [
+      { id: 'a', artist: 'Almir Sater', title: 'Agora', playCount: 2 },
+      { id: 'b', artist: 'Almir Sater', title: 'Depois', playCount: 5 },
+      { id: 'c', artist: 'Renato Teixeira', title: 'Outra', playCount: 1 },
+      { id: 'd', artist: 'Outro', title: 'Longe', playCount: 9 },
+    ] as Track[]
+    expect(radioQueue(tracks, 'a', ['Renato Teixeira'])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('separa mais tocadas e nunca tocadas', () => {
+    const tracks = [
+      { id: 'a', title: 'A', artist: 'Z', playCount: 3, favorite: false, tags: [], genre: '', album: '', youtubeTitle: '', youtubeChannel: '' },
+      { id: 'b', title: 'B', artist: 'Z', playCount: 0, favorite: false, tags: [], genre: '', album: '', youtubeTitle: '', youtubeChannel: '' },
+    ] as Track[]
+    expect(filterTracks(tracks, { plays: 'top' }).map((track) => track.id)).toEqual(['a'])
+    expect(filterTracks(tracks, { plays: 'never' }).map((track) => track.id)).toEqual(['b'])
   })
 })
 

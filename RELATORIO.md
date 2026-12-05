@@ -1,5 +1,15 @@
 # Vitrola — relatório
 
+## Som com a tela apagada
+
+O motor principal agora é um único `<audio>` na página, fora das telas. Ele pede o arquivo a instâncias públicas, na ordem: a que você configurar, a que já respondeu, `https://eu.yt.chocolatemoo53.com` e `https://yt.chocolatemoo53.com`. A qualidade Máxima pede o maior bitrate. A URL da próxima faixa é resolvida enquanto a atual toca. Se o endereço expirar, o app pede outro. O iframe do YouTube só entra se nenhuma instância entregar arquivo, com um aviso: ali pode haver anúncio e a tela apagada pode pausar. “Tocar no YouTube” continua disponível.
+
+O que foi medido neste ambiente, em 5 de dezembro de 2026: `eu.yt.chocolatemoo53.com` respondeu 200 com CORS `*`. `yt.chocolatemoo53.com`, inv.nadeko.net e as APIs Piped testadas não entregaram áudio (403, 410, 500 ou sem CORS). O endereço devolvido pela instância que funciona aponta para um proxy (`yt-comp`) ou para o googlevideo com o IP do servidor da instância; daqui o arquivo em si voltou 403 ou foi bloqueado pelo navegador (ORB). Não deu para ouvir o stream real neste datacenter. Com um arquivo de áudio no lugar do stream, o teste no Chrome headless em viewport de celular mostrou: abrir a tela, minimizar e disparar `visibilitychange` oculto não pausam nem reiniciam; o tempo anda; a faixa seguinte entra sozinha; a letra abre sem parar o som. O Chrome desta máquina recusou `Page.setWebLifecycleState`. A tela realmente apagada num Android com o Brave instalado não foi executada aqui.
+
+## Biblioteca de cada pessoa
+
+Quem abre pela primeira vez vê uma tela vazia, com Adicionar música e Importar biblioteca. A discoteca do Raphael não vai mais dentro do aplicativo. Se este aparelho já tinha as faixas salvas, elas continuam. Baixar minha biblioteca gera `vitrola-biblioteca-AAAA-MM-DD.json` (no celular, compartilha o arquivo quando o navegador deixa; senão, baixa). Importar mescla sem repetir o vídeo ou substitui. Um perfil limpo importou o arquivo exportado, viu 199 faixas novas e manteve a biblioteca depois de recarregar. Listas longas são virtualizadas.
+
 App: **Vitrola**. Discoteca no próprio aparelho, em português do Brasil. A biblioteca inicial é a sua: 200 entradas, 199 vídeos únicos, nas playlists **Audiofilia** e **Aline**, na ordem do Spotify. “Lanterna dos Afogados” aparece duas vezes na Aline e aponta para o mesmo vídeo.
 
 ## Tela apagada, por plataforma

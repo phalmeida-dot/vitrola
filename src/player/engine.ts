@@ -1,5 +1,5 @@
 import { thumbnail } from '../lib/ids'
-import { fetchAudioFromInstance } from '../lib/youtube'
+import { instanceOrder, resolveAudio } from '../lib/streams'
 import { shouldPromptHandoff, watchChunk, type YoutubeHandoff } from '../lib/youtube-handoff'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
 import type { AudioQuality, RepeatMode, Track } from '../types'
@@ -167,13 +167,19 @@ class PlayerEngine {
   private lastPersist = 0
   private wakeLock: WakeLockSentinel | null = null
   private unlocked = false
+  private glitch = 0
+  private embedTold = false
+  private goodBases: string[] = []
   private cache = new Map<string, { url: string; at: number; tier: AudioQuality }>()
   private slotWaiters: (() => void)[] = []
 
   constructor() {
-    this.audio = new Audio()
+    this.audio = document.createElement('audio')
     this.audio.preload = 'auto'
     this.audio.preservesPitch = true
+    this.audio.setAttribute('playsinline', '')
+    this.audio.className = 'vitrola-audio'
+    document.body.appendChild(this.audio)
     this.audio.addEventListener('ended', () => {
       if (this.mode === 'audio') this.handleEnded()
     })
@@ -181,12 +187,21 @@ class PlayerEngine {
       if (this.mode !== 'audio') return
       this.status = 'playing'
       this.skips = 0
+      this.glitch = 0
       this.startTicks()
+      this.queueNext(this.gen)
       void this.applyWakeLock()
       this.publish()
     })
     this.audio.addEventListener('pause', () => {
       if (this.mode !== 'audio' || this.suppress || this.audio.ended) return
+      if (this.wantsPlaying) {
+        if (this.glitch < 3) {
+          this.glitch += 1
+          void this.audio.play().catch(() => undefined)
+        }
+        return
+      }
       this.status = 'paused'
       this.stopTicks()
       this.publish()
@@ -194,7 +209,7 @@ class PlayerEngine {
     this.audio.addEventListener('error', () => {
       if (this.mode !== 'audio' || !this.trackId || this.audio.src.startsWith('data:')) return
       this.cache.delete(this.trackId)
-      if (this.wantsPlaying) void this.playEmbed(this.trackId, this.audio.currentTime || 0, this.gen)
+      if (this.wantsPlaying) void this.recover(this.trackId, this.audio.currentTime || this.position, this.gen)
     })
     this.snap = this.makeSnap()
     document.addEventListener('visibilitychange', () => this.onVisibility())
@@ -617,34 +632,78 @@ class PlayerEngine {
     this.buffered = 0
     this.wantsPlaying = true
     this.status = 'loading'
+    this.glitch = 0
     this.unlock()
+    this.startTicks()
     this.publish()
     this.persistSoon()
-    const cached = !this.videoOpen ? this.fresh(id) : null
+    if (this.videoOpen) {
+      void this.playEmbed(id, startSeconds, gen)
+      return
+    }
+    const cached = this.fresh(id)
     if (cached) {
       void this.playAudio(id, cached, startSeconds, gen)
       return
     }
-    if (this.streamBase && !this.videoOpen) {
-      void this.tryAudioThenEmbed(id, startSeconds, gen)
-      return
-    }
-    void this.playEmbed(id, startSeconds, gen)
+    void this.tryAudioThenEmbed(id, startSeconds, gen)
+  }
+
+  private bases(): string[] {
+    return instanceOrder(this.streamBase, this.goodBases)
+  }
+
+  private rememberBase(base: string) {
+    this.goodBases = [base, ...this.goodBases.filter((item) => item !== base)].slice(0, 4)
   }
 
   private async tryAudioThenEmbed(id: string, start: number, gen: number) {
     const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 2500)
-    const found = await fetchAudioFromInstance(id, this.streamBase, controller.signal, this.effectiveTier())
+    const timer = window.setTimeout(() => controller.abort(), 8000)
+    const found = await resolveAudio(id, this.effectiveTier(), this.bases(), controller.signal)
     window.clearTimeout(timer)
     if (gen !== this.gen) return
     if (found) {
+      this.rememberBase(found.base)
       this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
       if (found.duration) this.hooks.onDuration(id, Math.round(found.duration))
       await this.playAudio(id, found.url, start, gen)
       return
     }
     await this.playEmbed(id, start, gen)
+  }
+
+  private async recover(id: string, start: number, gen: number) {
+    this.cache.delete(id)
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 8000)
+    const found = await resolveAudio(id, this.effectiveTier(), this.bases(), controller.signal)
+    window.clearTimeout(timer)
+    if (gen !== this.gen || this.trackId !== id || !this.wantsPlaying) return
+    if (found) {
+      this.rememberBase(found.base)
+      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+      await this.playAudio(id, found.url, start, gen)
+      return
+    }
+    await this.playEmbed(id, start, gen)
+  }
+
+  /** Swap the upcoming queue without touching the audible element. */
+  replaceQueue(ids: string[]) {
+    const queue = ids.filter(Boolean)
+    if (!queue.length) return
+    const keep = this.trackId && queue.includes(this.trackId) ? this.trackId : null
+    this.queue = queue
+    this.orderBeforeShuffle = null
+    this.index = keep ? queue.indexOf(keep) : 0
+    if (!keep) {
+      this.startCurrent(0)
+      return
+    }
+    this.publish()
+    this.persistSoon()
+    this.queueNext(this.gen)
   }
 
   private async playAudio(id: string, url: string, start: number, gen: number) {
@@ -681,9 +740,7 @@ class PlayerEngine {
       if (gen !== this.gen) return
       this.wantsPlaying = false
       this.status = 'paused'
-      this.hooks.onToast(
-        'O player do YouTube não carregou. Se os Escudos do Brave estiverem agressivos, permita os scripts do YouTube neste site. Os anúncios continuam bloqueados.',
-      )
+        this.hooks.onToast('O player do YouTube não carregou. As faixas de áudio direto também não responderam.')
       this.publish()
       return
     }
@@ -695,6 +752,10 @@ class PlayerEngine {
       // signal we still control is the iframe size, set from the quality preference.
       this.yt?.loadVideoById({ videoId: id, startSeconds: Math.max(0, start) })
       this.yt?.setPlaybackRate(this.speed)
+      if (!this.embedTold) {
+        this.embedTold = true
+        this.hooks.onToast('Áudio direto indisponível. O player do YouTube pode começar com anúncio e pausar com a tela apagada.')
+      }
       this.status = 'loading'
       this.publish()
     } catch {
@@ -806,14 +867,13 @@ class PlayerEngine {
       this.status = 'playing'
       this.wantsPlaying = true
       this.skips = 0
+      this.glitch = 0
       this.startTicks()
+      this.queueNext(this.gen)
       void this.applyWakeLock()
     } else if (state === 2) {
       if (this.suppress) return
-      if (document.visibilityState === 'hidden' && this.wantsPlaying) {
-        this.nudge()
-        return
-      }
+      if (this.wantsPlaying) return
       this.status = 'paused'
       this.stopTicks()
     } else if (state === 0) {
@@ -911,7 +971,6 @@ class PlayerEngine {
     if (!visible) {
       if (this.handoff?.active) this.handoffSawHidden = true
       void this.releaseWakeLock()
-      if (this.wantsPlaying && this.mode === 'embed') this.nudge()
       return
     }
     if (shouldPromptHandoff(Boolean(this.handoff?.active), this.handoffSawHidden, true)) {
@@ -920,10 +979,11 @@ class PlayerEngine {
       this.publish()
     }
     this.clearNudge()
-    if (this.wantsPlaying && this.status !== 'playing') {
+    if (this.wantsPlaying && this.audio.paused && this.mode === 'audio') {
+      void this.audio.play().catch(() => undefined)
+    } else if (this.wantsPlaying && this.mode === 'embed' && this.status !== 'playing') {
       try {
-        if (this.mode === 'audio') void this.audio.play()
-        else this.yt?.playVideo()
+        this.yt?.playVideo()
       } catch {
         /* ignore */
       }
@@ -931,26 +991,21 @@ class PlayerEngine {
     void this.applyWakeLock()
   }
 
-  private nudge() {
-    if (this.nudgeTimer) return
-    let tries = 0
-    this.nudgeTimer = window.setInterval(() => {
-      tries += 1
-      if (!this.wantsPlaying || document.visibilityState === 'visible' || this.mode !== 'embed' || tries > 90) {
-        this.clearNudge()
-        return
-      }
-      try {
-        this.yt?.playVideo()
-      } catch {
-        /* ignore */
-      }
-    }, 1000)
-  }
-
   private clearNudge() {
     window.clearInterval(this.nudgeTimer)
     this.nudgeTimer = 0
+  }
+
+  private queueNext(gen: number) {
+    const next = indexAfterEnd(this.index, this.queue.length, this.repeat === 'one' ? 'off' : this.repeat)
+    if (next === null) return
+    const id = this.queue[next]
+    if (!id || this.fresh(id)) return
+    void resolveAudio(id, this.effectiveTier(), this.bases()).then((found) => {
+      if (!found || gen !== this.gen) return
+      this.rememberBase(found.base)
+      this.cache.set(id, { url: found.url, at: Date.now(), tier: this.effectiveTier() })
+    })
   }
 
   private startTicks() {

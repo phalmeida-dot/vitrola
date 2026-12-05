@@ -29,6 +29,7 @@ function Shell() {
     launched.current = true
     if (launch.favoritas) nav.showFavorites()
     if (launch.colar) nav.openImport()
+    if (launch.capture) nav.openCapture(launch.capture)
     if (launch.colar || launch.favoritas) clearLaunch()
   }, [ready, launch, nav, clearLaunch])
 
