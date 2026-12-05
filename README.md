@@ -6,9 +6,9 @@ A biblioteca inicial são as 100 primeiras faixas de **Audiofilia** e as 100 pri
 
 A saudação usa a hora do aparelho: de manhã, de tarde, de noite.
 
-A qualidade começa em **Máxima**. Em Ajustes dá para escolher Alta, Econômica ou Economizar dados móveis. Isso escolhe o arquivo só no áudio direto. No player do YouTube e em Tocar no YouTube, o bitrate segue a rede e a conta: o YouTube ignora pedido de qualidade. O que o app ainda muda no player incorporado é o tamanho do quadro, e a economia de dados deixa o vídeo escondido. O detalhe está no relatório.
+A qualidade começa em **Máxima**. Em Ajustes dá para escolher Alta, Econômica ou Economizar dados móveis. Isso escolhe o arquivo no áudio direto. Se o player do YouTube entrar, o bitrate segue a rede e a conta: o YouTube ignora pedido de qualidade. A economia de dados deixa o vídeo escondido. O detalhe está no relatório.
 
-Para ouvir com a tela apagada, use **Tocar no YouTube**. A fila abre em `youtube.com` (até 50 vídeos por vez), onde o Brave já continua o áudio e os Escudos bloqueiam anúncio. Ao voltar, o Vitrola permanece na mesma faixa. Não há APK: um pacote Android não faz o vídeo incorporado sobreviver à tela apagada, e um TWA abriria no Chrome, sem os Escudos.
+O som padrão é um áudio da própria página e segue com a tela apagada. O player do YouTube só entra se você pedir, quando nenhuma instância entrega o arquivo: aí pode haver anúncio, e a tela apagada pode pausar. Não há APK. A página instalada já é o app.
 
 ## Rodar
 
@@ -31,7 +31,7 @@ A pasta `dist/` é o site. Qualquer hospedagem estática serve. O build usa cami
 
 ## Instalar no Brave
 
-O Brave é o navegador previsto. Os Escudos bloqueiam anúncio e rastreador do player. A reprodução com a tela apagada depende do ajuste do Brave e tem limite no player incorporado — o detalhe está no [relatório](RELATORIO.md).
+O Brave é o navegador previsto. O áudio direto segue com a tela apagada. Os Escudos não cobrem um iframe do YouTube do jeito que cobrem youtube.com, e o Vitrola não abre esse iframe sozinho. O detalhe está no [relatório](RELATORIO.md).
 
 No celular e no tablet: menu de três pontos → **Adicionar à tela inicial**. No Brave de Android isso abre de volta dentro do Brave, e é o que a gente quer. Em **Configurações → Mídia**, ative **Reprodução em segundo plano** (em algumas versões, *Background play*). Deixe os Escudos ligados.
 

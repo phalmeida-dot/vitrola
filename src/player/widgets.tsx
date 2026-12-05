@@ -353,7 +353,7 @@ function IdleDeck() {
         ))}
       </div>
       <h2>Pronto para tocar</h2>
-      <p>Abra uma playlist ou uma faixa. Para a tela apagada, use Tocar no YouTube.</p>
+      <p>Abra uma playlist ou uma faixa para começar.</p>
       <div className="idle-actions">
         {ordered.slice(0, 2).map((playlist) => (
           <button key={playlist.id} type="button" className="btn-ghost" onClick={() => nav.openPlaylist(playlist.id)}>{playlist.name}</button>

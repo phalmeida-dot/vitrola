@@ -8,7 +8,7 @@ Numa partida fria de teste, com a instância respondendo, a primeira música sai
 
 ## Som com a tela apagada
 
-O motor principal agora é um único `<audio>` na página, fora das telas. Ele pede o arquivo a instâncias públicas, na ordem: a que você configurar, a que já respondeu, `https://eu.yt.chocolatemoo53.com` e `https://yt.chocolatemoo53.com`. A qualidade Máxima pede o maior bitrate. A URL da próxima faixa é resolvida enquanto a atual toca. Se o endereço expirar, o app pede outro. O iframe do YouTube só entra se nenhuma instância entregar arquivo, com um aviso: ali pode haver anúncio e a tela apagada pode pausar. “Tocar no YouTube” continua disponível.
+O motor principal é um único `<audio>` na página, fora das telas. Ele pede o arquivo a instâncias públicas, na ordem: a que você configurar, a que já respondeu, e as públicas que estiverem de pé. A qualidade Máxima pede o maior bitrate. A URL da próxima faixa é resolvida enquanto a atual toca. Se o endereço expirar, o app pede outro. Esse áudio é o que segue com a tela apagada. O iframe do YouTube só entra se você aceitar, quando nenhuma instância entrega arquivo: ali pode haver anúncio, e a tela apagada pode pausar.
 
 O que foi medido neste ambiente, em 5 de dezembro de 2026: `eu.yt.chocolatemoo53.com` respondeu 200 com CORS `*`. `yt.chocolatemoo53.com`, inv.nadeko.net e as APIs Piped testadas não entregaram áudio (403, 410, 500 ou sem CORS). O endereço devolvido pela instância que funciona aponta para um proxy (`yt-comp`) ou para o googlevideo com o IP do servidor da instância; daqui o arquivo em si voltou 403 ou foi bloqueado pelo navegador (ORB). Não deu para ouvir o stream real neste datacenter. Com um arquivo de áudio no lugar do stream, o teste no Chrome headless em viewport de celular mostrou: abrir a tela, minimizar e disparar `visibilitychange` oculto não pausam nem reiniciam; o tempo anda; a faixa seguinte entra sozinha; a letra abre sem parar o som. O Chrome desta máquina recusou `Page.setWebLifecycleState`. A tela realmente apagada num Android com o Brave instalado não foi executada aqui.
 
@@ -20,17 +20,16 @@ App: **Vitrola**. Discoteca no próprio aparelho, em português do Brasil. A bib
 
 ## Tela apagada, por plataforma
 
-O caminho que usa o Brave exatamente como você já usa é **Tocar no YouTube**. O botão monta `https://www.youtube.com/watch_videos?video_ids=...` com até 50 faixas a partir da atual e abre numa aba nova. Lá valem os Escudos e a reprodução em segundo plano. A fila daqui não é apagada: ao voltar, um aviso deixa ajustar se você pulou faixas e continuar no Vitrola, ou abrir a próxima leva de 50. Testei a URL gerada: a Aline começa em `d4Qxh8FsZjk` (“Tocando Em Frente”).
+O caminho da tela apagada é o áudio direto, no elemento `<audio>` da página. “Abrir no YouTube” continua no menu Mais, e “Usar YouTube” aparece só quando o áudio direto falha. Nenhum dos dois é o caminho da tela apagada.
 
-O player incorporado continua disponível para ouvir com a tela ligada. Ele monta o iframe, mostra a duração e preenche a sessão de mídia. Não garante a tela apagada. Não há celular Android nesta máquina.
+Não há celular Android nesta máquina. O que foi medido aqui, com um arquivo de áudio no lugar do stream, é que minimizar e um `visibilitychange` oculto não pausam o `<audio>`.
 
-- **Android, Brave, botão Tocar no YouTube.** Este é o caminho da tela apagada. Depende de **Configurações → Mídia → Reprodução em segundo plano** e dos Escudos ligados, os mesmos de youtube.com.
-- **Android, player desta página.** O Brave não segura um iframe de outro site do mesmo jeito que segura o YouTube. Relato da comunidade, abril de 2025: o áudio do iframe para quando a tela apaga.
-- **Android, Chrome.** Sem Escudos, e o iframe também pode pausar.
-- **Computador.** A aba do YouTube segue tocando ao mudar de programa. A janela do Vitrola, com o player incorporado, pode parar se o sistema suspender a janela.
-- **APK.** Não incluí. Um TWA abre no Chrome, então perde os Escudos do Brave. Um Capacitor com serviço em primeiro plano mantém o processo vivo, mas o próprio YouTube pausa o vídeo incorporado quando a página fica escondida. O pacote não entregaria a tela apagada e ainda sairia do Brave. O botão que abre youtube.com entrega.
+- **Android, áudio direto.** É o caminho normal. A reprodução em segundo plano do Brave (**Configurações → Mídia**) ajuda a página instalada a seguir.
+- **Android, player do YouTube.** Só se você aceitar. O Brave não segura um iframe de outro site do mesmo jeito que segura o youtube.com. O áudio do iframe pode parar quando a tela apaga, e pode haver anúncio.
+- **Computador.** A janela instalada segue ao mudar de programa. O sistema pode suspender a janela ao bloquear a tela.
+- **APK.** Não há. A página instalada já toca o áudio direto. Um TWA abriria no Chrome.
 
-Áudio direto, em Ajustes, continua opcional para quem tiver uma instância Invidious ou Piped. As públicas testadas daqui, em dezembro de 2026, estavam fora ou pediam chave.
+Uma instância Invidious ou Piped sua, em Ajustes, entra na frente das públicas. As públicas testadas daqui, em dezembro de 2026, muitas vezes não entregaram o arquivo (403 ou sem CORS).
 
 ## Qualidade do áudio
 
@@ -40,7 +39,7 @@ O que cada caminho realmente faz:
 
 - **Áudio direto** (instância Invidious ou Piped, opcional). Aqui o Vitrola escolhe o arquivo. Máxima pega o maior bitrate e, no empate, Opus. Alta pega o mais perto de 128 kbps. Econômica pega a faixa mais leve que ainda passa de 48 kbps. Economizar dados usa a Econômica.
 - **Player incorporado.** A documentação do IFrame API, revisada em dezembro de 2026, diz que `setPlaybackQuality` não faz nada e que `suggestedQuality` é ignorado. O parâmetro `vq` não está na lista de parâmetros do player. O YouTube escolhe a faixa pela rede, pelo aparelho e pela conta. O bitrate de áudio costuma ficar em torno de 128 kbps AAC ou 160 kbps Opus, e a ajuda do YouTube diz que ele não acompanha a resolução do vídeo. O único sinal que ainda sobra é o tamanho do quadro: Máxima deixa o quadro grande, Alta reduz para 256×144, Econômica e a economia de dados deixam em 160×90. Isso tende a baixar menos imagem. Não promete áudio pior ou melhor.
-- **Tocar no YouTube.** A URL `watch_videos` não leva pedido de qualidade. `vq` seria descartado. A aba segue o ajuste da conta YouTube e a rede. O botão diz isso.
+- **Aba do YouTube**, se você abrir a faixa por lá. A qualidade segue a conta e a rede. O app não manda bitrate nesse caso.
 
 Economizar dados também esconde o vídeo e recusa o botão de mostrar imagem, com um aviso.
 
@@ -48,9 +47,9 @@ Economizar dados também esconde o vídeo e recusa o botão de mostrar imagem, c
 
 O Vitrola não coloca anúncio e não remove anúncio por conta própria.
 
-Com os **Escudos do Brave ligados** (o padrão), o bloqueio de anúncio e de rastreador vale também dentro do iframe do YouTube. É o mesmo mecanismo de você ouvir o YouTube no Brave sem anúncio. Se os Escudos deixarem passar um anúncio costurado no vídeo, o app não tem como tirá-lo.
+Os Escudos do Brave bloqueiam anúncio em youtube.com. Não bloqueiam do mesmo jeito um iframe do YouTube dentro do app instalado. O Vitrola não abre esse iframe sozinho. Se você escolher o player do YouTube, um anúncio ainda pode aparecer.
 
-No Chrome, sem bloqueador, o player do YouTube pode mostrar anúncio. Não chamo o app de “sem anúncios” fora do Brave.
+No Chrome, sem bloqueador, o mesmo iframe pode mostrar anúncio. O áudio direto não tem esse espaço.
 
 O caminho de áudio direto, quando existe, não tem espaço de anúncio, porque o player de vídeo nem abre.
 
@@ -61,7 +60,7 @@ Nada no app depende de analytics, cookie de terceiro ou fonte baixada de fora. A
 Celular e tablet, Brave:
 
 1. Abra o site no Brave.
-2. Menu de três pontos → **Adicionar à tela inicial** ou **Instalar aplicativo**. No Brave de Android atual, o ícone reabre dentro do Brave. É o desejado: Escudos e reprodução em segundo plano são do navegador.
+2. Menu de três pontos → **Adicionar à tela inicial** ou **Instalar aplicativo**. No Brave de Android atual, o ícone reabre dentro do Brave, e a reprodução em segundo plano fica nesse navegador.
 3. **Configurações → Mídia → Reprodução em segundo plano** (às vezes o nome fica em inglês, *Background play*).
 4. Deixe os Escudos ligados.
 
@@ -98,7 +97,7 @@ Três faixas estão com confiança baixa e catorze com média. Todas têm altern
 - Audiofilia tem 2.822 faixas no Spotify e Aline 968. Aqui estão as 100 primeiras de cada. O restante entra pelo mesmo JSON.
 - Álbum vem vazio, porque a página pública de embed não informa.
 - A troca de um vídeo que aparece em mais de um lugar (a Lanterna) vale para todas as linhas daquele vídeo.
-- Tela apagada não está garantida no player incorporado. O ajuste do Brave ajuda no site do YouTube, não necessariamente aqui.
+- A tela apagada vale para o áudio direto. No player do YouTube, se você chegar a usá-lo, a página pode pausar. Nesta máquina não houve um Android com a tela realmente apagada.
 - Não há instância pública de áudio direto confiável a partir deste ambiente, em dezembro de 2026.
 - O app não baixa o arquivo de áudio.
 

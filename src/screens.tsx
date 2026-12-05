@@ -509,7 +509,7 @@ export function Settings() {
           ) : (
             <>
               <li>Abra esta página no Brave {platform === 'tablet' ? 'do tablet' : 'do celular'}.</li>
-              <li>Toque no menu de três pontos e escolha Adicionar à tela inicial ou Instalar aplicativo. No Brave de Android, o ícone reabre dentro do Brave — é isso que a gente quer, porque os Escudos e a reprodução em segundo plano ficam no navegador.</li>
+              <li>Toque no menu de três pontos e escolha Adicionar à tela inicial ou Instalar aplicativo. No Brave de Android, o ícone reabre dentro do Brave, e a reprodução em segundo plano fica nesse navegador.</li>
               <li>Em Configurações, Mídia, ative Reprodução em segundo plano. Em algumas versões o nome aparece em inglês: Background play.</li>
               <li>Deixe os Escudos ligados no modo padrão. O Vitrola não usa anúncio, analytics nem fonte de fora.</li>
               {platform === 'tablet' && <li>No tablet, a barra lateral fica à esquerda e o tocador continua embaixo. Na horizontal, os alvos de toque permanecem grandes.</li>}
@@ -519,8 +519,8 @@ export function Settings() {
       </section>
       <section>
         <h2>Tela apagada</h2>
-        <p className="hint">O caminho que usa o Brave do jeito que você já usa é “Tocar no YouTube”. A fila abre em youtube.com, em levas de até 50, com os Escudos e a reprodução em segundo plano. Ao voltar, a discoteca continua na mesma faixa. O player incorporado desta página não garante a tela apagada.</p>
-        <p className="hint">Um APK com serviço em primeiro plano não resolve: o YouTube pausa o vídeo incorporado quando a página fica escondida, e um TWA abriria no Chrome, sem os Escudos do Brave. Por isso não há pacote Android.</p>
+        <p className="hint">O áudio direto toca num elemento de áudio da própria página e segue com a tela apagada. Os controles vão para a notificação. Não há pacote Android: a página instalada já é o app.</p>
+        <p className="hint">O player do YouTube só entra se você pedir, quando nenhuma instância entrega o arquivo. Aí pode haver anúncio, e a tela apagada pode pausar.</p>
       </section>
       <section>
         <h2>Qualidade do áudio</h2>
@@ -537,13 +537,13 @@ export function Settings() {
         <button type="button" className={`chip ${library.settings.saveData ? 'is-on' : ''}`} aria-pressed={library.settings.saveData} onClick={() => library.setSaveData(!library.settings.saveData)}>
           Economizar dados móveis
         </button>
-        <p className="hint">No áudio direto, Máxima pega o maior bitrate, em geral Opus. Alta fica perto de 128 kbps. Econômica fica na faixa mais leve acima de 48 kbps. No player incorporado, o YouTube ignora pedido de bitrate desde 2018. O que muda é o quadro escondido: Máxima deixa grande, Alta reduz, Econômica deixa pequeno. Isso tende a baixar menos imagem. O áudio segue a rede e a conta. O próprio YouTube diz que o bitrate do áudio não acompanha a resolução. Em Tocar no YouTube, a aba usa a qualidade da sua conta. Economizar dados esconde o vídeo e recusa abrir a imagem.</p>
+        <p className="hint">No áudio direto, Máxima pega o maior bitrate, em geral Opus. Alta fica perto de 128 kbps. Econômica fica na faixa mais leve acima de 48 kbps. Se o player do YouTube entrar, ele ignora pedido de bitrate desde 2018: o áudio segue a rede e a conta. Economizar dados esconde o vídeo e recusa abrir a imagem.</p>
       </section>
       <section>
         <h2>Áudio neste aparelho</h2>
         <OfflineNote />
         <h2>Áudio direto</h2>
-        <p className="hint">Opcional. Se você tiver uma instância Invidious ou Piped, cole o endereço da API. Aí a faixa toca num áudio da própria página e continua com a tela apagada. Sem isso, o som sai do player do YouTube.</p>
+        <p className="hint">O áudio direto já é o caminho normal, por instâncias públicas, e segue com a tela apagada. Se você tiver uma instância Invidious ou Piped sua, cole o endereço da API: ela entra na frente. O player do YouTube só aparece se nenhuma instância entregar o arquivo.</p>
         <input className="field" value={library.settings.streamBase} placeholder="https://sua-instancia.exemplo" aria-label="Instância de áudio" onChange={(event) => library.setStreamBase(event.target.value)} />
       </section>
       <section>
@@ -566,7 +566,7 @@ export function Settings() {
       </section>
       <section>
         <h2>Como o som funciona</h2>
-        <p className="hint">No Brave, os Escudos bloqueiam anúncio e rastreador dentro do player do YouTube. O áudio com a tela apagada é confiável no próprio site do YouTube; num player incorporado, o Brave pode pausar. O Vitrola pede para continuar e publica os controles na sessão de mídia. {review} faixas ainda pedem uma olhada na confiança do vídeo.</p>
+        <p className="hint">O som sai de um áudio da própria página e segue com a tela apagada. Os controles vão para a notificação. O player do YouTube só entra se você pedir, quando o áudio direto falha: aí pode haver anúncio, e a tela apagada pode pausar. Os Escudos do Brave não bloqueiam anúncio dentro desse iframe como bloqueiam em youtube.com. {review} faixas ainda pedem uma olhada na confiança do vídeo.</p>
         <p className="hint">Espaço toca e pausa. Setas pulam 10 segundos.</p>
       </section>
       <section>
@@ -881,7 +881,7 @@ function ExplainSheet() {
         <p>Esta faixa toca num áudio da própria página, no nível escolhido em Ajustes. Máxima usa o maior bitrate, Alta fica perto de 128 kbps e Econômica fica na faixa mais leve. Ela segue com a tela apagada, e os controles aparecem na notificação. Não há anúncio porque o player de vídeo não entra.</p>
       ) : (
         <>
-          <p>Esta faixa toca no player incorporado. Os Escudos bloqueiam anúncio aqui quando dá. Com a tela apagada, o caminho certo é “Tocar no YouTube”: a fila abre no próprio youtube.com, onde o Brave já continua o áudio. O player desta página pode pausar.</p>
+          <p>Esta faixa está no player do YouTube, porque o áudio direto não chegou. Pode haver anúncio, e a tela apagada pode pausar. Os Escudos do Brave não cobrem este iframe como cobrem o site do YouTube.</p>
           <p>O YouTube ignora setPlaybackQuality, suggestedQuality e o parâmetro vq. A qualidade Máxima, Alta ou Econômica só escolhe o arquivo quando há áudio direto. Aqui ela muda o tamanho do quadro, para baixar menos imagem. O bitrate do áudio continua o da rede e da conta. Na aba do YouTube, vale o ajuste da sua conta, não o deste app.</p>
         </>
       )}
