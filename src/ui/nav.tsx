@@ -38,6 +38,7 @@ type NavValue = {
   openAdd: (id: string) => void
   openSleep: () => void
   openQueue: () => void
+  openFila: () => void
   openExplain: () => void
   confirm: (opts: { title: string; body: string; ok: string; danger?: boolean; run: () => void }) => void
   showReview: () => void
@@ -111,6 +112,13 @@ export function NavProvider({ children }: { children: ReactNode }) {
     openAdd: (id) => push({ k: 'sheet', sheet: { name: 'add', id } }),
     openSleep: () => push({ k: 'sheet', sheet: { name: 'sleep' } }),
     openQueue: () => push({ k: 'sheet', sheet: { name: 'queue' } }),
+    openFila: () => {
+      setTab('queue')
+      const depth = layersRef.current.length
+      if (!depth) return
+      skipping.current = depth
+      history.go(-depth)
+    },
     openExplain: () => push({ k: 'sheet', sheet: { name: 'explain' } }),
     openCapture: (seed = '') => {
       setCaptureSeed(seed)

@@ -158,10 +158,11 @@ await fail.keyboard.press('Escape')
 await fail.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Músicas'))?.click())
 await fail.waitForSelector('[data-track-id] .track-main')
 await fail.click('[data-track-id] .track-main')
-await fail.waitForFunction(() => document.body.innerText.includes('Nenhuma instância entregou o áudio'), { timeout: 20000 })
+await fail.waitForFunction(() => document.body.innerText.includes('Áudio direto indisponível'), { timeout: 20000 })
 const blocked = await fail.evaluate(() => ({
   iframes: document.querySelectorAll('iframe').length,
-  offer: [...document.querySelectorAll('button')].some((button) => button.textContent?.includes('Tocar no player do YouTube')),
+  offer: [...document.querySelectorAll('button')].some((button) => button.textContent?.includes('Usar YouTube')),
+  banner: Boolean(document.querySelector('.handoff-banner')),
 }))
 notes.push(`sem instância ${JSON.stringify(blocked)}`)
 if (blocked.iframes > 0) errors.push('sem instância, o iframe abriu sozinho')

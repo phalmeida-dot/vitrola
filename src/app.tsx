@@ -5,7 +5,7 @@ import { usePlayerField } from './player/use-player'
 import { MiniPlayer, NowPlaying, Stage } from './player/widgets'
 import { CollectionView, Home, Music, PlaylistView, Playlists, QueuePage, Search, Settings, Sheets } from './screens'
 import { LibraryProvider, useLibrary } from './state'
-import { onToast } from './ui/bus'
+import { onToast, type ToastDetail } from './ui/bus'
 import { Icon, Mark } from './ui/icons'
 import { NavProvider, useNav, type Tab } from './ui/nav'
 
@@ -84,7 +84,6 @@ function Shell() {
         </header>
         <main className="main">
           <YoutubeBanner />
-          <DirectBanner />
           {nav.panel?.t === 'settings' && <Settings />}
           {nav.panel?.t === 'playlist' && <PlaylistView id={nav.panel.id} />}
           {nav.panel?.t === 'collection' && <CollectionView by={nav.panel.by} value={nav.panel.value} />}
@@ -132,16 +131,6 @@ function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | '
   )
 }
 
-function DirectBanner() {
-  const miss = usePlayerField('directMiss')
-  if (!miss) return null
-  return (
-    <button type="button" className="handoff-banner" onClick={() => engine.useYouTubePlayer()}>
-      Áudio direto indisponível. Tocar no player do YouTube pode ter anúncio.
-    </button>
-  )
-}
-
 function YoutubeBanner() {
   const handoff = usePlayerField('handoff')
   const prompt = usePlayerField('handoffPrompt')
@@ -183,16 +172,22 @@ function YoutubeReturn() {
   )
 }
 
+function toastItem(detail: ToastDetail): { text: string; action?: { label: string; run: () => void } } | null {
+  if (typeof detail === 'string') return detail.trim() ? { text: detail } : null
+  if (detail?.text?.trim()) return { text: detail.text, action: detail.action }
+  return null
+}
+
 function Toasts() {
-  const [current, setCurrent] = useState<string | null>(null)
-  const queue = useRef<string[]>([])
+  const [current, setCurrent] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
+  const queue = useRef<{ text: string; action?: { label: string; run: () => void } }[]>([])
   const showing = useRef(false)
   const timer = useRef(0)
 
   useEffect(() => {
-    const show = (text: string) => {
+    const show = (item: { text: string; action?: { label: string; run: () => void } }) => {
       showing.current = true
-      setCurrent(text)
+      setCurrent(item)
       window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => {
         const next = queue.current.shift()
@@ -201,18 +196,27 @@ function Toasts() {
           showing.current = false
           setCurrent(null)
         }
-      }, 2800)
+      }, 2500)
     }
-    return onToast((text) => {
-      if (showing.current) queue.current.push(text)
-      else show(text)
+    return onToast((detail) => {
+      const item = toastItem(detail)
+      if (!item) return
+      if (showing.current) queue.current.push(item)
+      else show(item)
     })
   }, [])
 
   if (!current) return null
   return (
     <div className="toasts" aria-live="polite">
-      <p>{current}</p>
+      <p>
+        <span>{current.text}</span>
+        {current.action && (
+          <button type="button" onClick={() => { current.action?.run(); setCurrent(null); showing.current = false; window.clearTimeout(timer.current) }}>
+            {current.action.label}
+          </button>
+        )}
+      </p>
     </div>
   )
 }

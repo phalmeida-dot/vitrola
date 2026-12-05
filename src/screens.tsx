@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { parsePlaylistId, parseVideoId } from './lib/ids'
 import { fetchOEmbed } from './lib/youtube'
 import { relatedArtists } from './lib/deezer'
@@ -252,8 +252,10 @@ export function QueuePage() {
   const queue = usePlayerField('queue')
   const index = usePlayerField('index')
   const trackId = usePlayerField('trackId')
+  const radioOf = usePlayerField('radioOf')
   const { tracks } = useLibrary()
   const [history, setHistory] = useState<string[]>(() => readHistory())
+  const [over, setOver] = useState<number | null>(null)
   useEffect(() => {
     if (!trackId) return
     pushHistory(trackId)
@@ -262,48 +264,105 @@ export function QueuePage() {
   const byId = new Map(tracks.map((track) => [track.id, track]))
   const current = trackId ? byId.get(trackId) : undefined
   const upcoming = queue.slice(index + 1)
+  const recent = history.filter((id) => id !== trackId).slice(0, 12).flatMap((id) => {
+    const track = byId.get(id)
+    return track ? [track] : []
+  })
   return (
-    <div className="page">
-      <h1>Tocando agora</h1>
+    <div className="page queue-page">
+      <header className="queue-head">
+        <h1>Fila</h1>
+        {radioOf && <p className="radio-badge">Rádio de {radioOf}</p>}
+      </header>
       {current ? (
-        <div className="stack">
-          <TrackRow track={current} />
-        </div>
+        <article className="now-card">
+          <img src={current.thumbnail} alt="" />
+          <div>
+            <span>Agora</span>
+            <strong>{current.title}</strong>
+            <em>{current.artist}</em>
+          </div>
+        </article>
       ) : (
-        <p className="empty">Nada tocando. Escolha uma faixa e a fila aparece aqui.</p>
+        <p className="empty-card">A fila está quieta. Escolha uma faixa, ou abra o rádio do artista no player.</p>
       )}
       <div className="section-head">
-        <h2>Fila</h2>
-        {upcoming.length > 0 && <button type="button" onClick={() => engine.clearUpcoming()}>Limpar o que vem</button>}
+        <h2>A seguir</h2>
+        {upcoming.length > 0 && <span className="count-pill">{upcoming.length}</span>}
+        {upcoming.length > 0 && <button type="button" className="quiet" onClick={() => engine.clearUpcoming()}>Limpar</button>}
       </div>
-      {upcoming.length === 0 && <p className="hint">Nada depois desta faixa.</p>}
-      <div className="stack">
+      {upcoming.length === 0 && <p className="empty-card">Nada depois desta faixa. O rádio do artista enche a fila com músicas parecidas.</p>}
+      <ol className="queue-list">
         {upcoming.map((id, offset) => {
           const track = byId.get(id)
           if (!track) return null
           const at = index + 1 + offset
           return (
-            <div key={`${id}-${at}`} className="q-row">
-              <TrackRow track={track} onPlay={() => engine.playIds(queue, at)} />
+            <li key={`${id}-${at}`} className={`q-card ${over === at ? 'is-over' : ''}`}>
+              <button
+                type="button"
+                className="grip"
+                aria-label={`Arrastar ${track.title}`}
+                onPointerDown={(event) => dragQueue(event, at, index + 1, queue.length - 1, setOver)}
+              >
+                <Icon name="grip" />
+              </button>
+              <button type="button" className="q-track" onClick={() => engine.playAt(at)}>
+                <img src={track.thumbnail} alt="" />
+                <span>
+                  <strong>{track.title}</strong>
+                  <em>{track.artist}</em>
+                </span>
+              </button>
               <div className="q-actions">
                 <button type="button" className="icon-btn" aria-label="Tocar em seguida" onClick={() => engine.playNext(id)}><Icon name="next" /></button>
-                <button type="button" className="icon-btn" aria-label="Subir na fila" onClick={() => engine.move(at, Math.max(index + 1, at - 1))}><Icon name="back" /></button>
-                <button type="button" className="icon-btn" aria-label="Descer na fila" onClick={() => engine.move(at, Math.min(queue.length - 1, at + 1))}><Icon name="back" /></button>
+                <button type="button" className="icon-btn q-nudge" aria-label="Subir na fila" onClick={() => engine.move(at, Math.max(index + 1, at - 1))}><Icon name="back" /></button>
+                <button type="button" className="icon-btn q-nudge" aria-label="Descer na fila" onClick={() => engine.move(at, Math.min(queue.length - 1, at + 1))}><Icon name="back" /></button>
                 <button type="button" className="icon-btn" aria-label="Tirar da fila" onClick={() => engine.removeAt(at)}><Icon name="close" /></button>
               </div>
-            </div>
+            </li>
           )
         })}
-      </div>
-      <h2>Ouvidas agora há pouco</h2>
-      <div className="stack">
-        {history.filter((id) => id !== trackId).slice(0, 12).map((id) => {
-          const track = byId.get(id)
-          return track ? <TrackRow key={id} track={track} /> : null
-        })}
-      </div>
+      </ol>
+      <h2 className="section-rule">Ouvidas agora há pouco</h2>
+      {recent.length === 0 ? (
+        <p className="empty-card">Quando uma faixa terminar, ela aparece aqui.</p>
+      ) : (
+        <div className="stack">
+          {recent.map((track) => <TrackRow key={track.id} track={track} />)}
+        </div>
+      )}
     </div>
   )
+}
+
+function dragQueue(
+  event: ReactPointerEvent<HTMLButtonElement>,
+  from: number,
+  min: number,
+  max: number,
+  setOver: (value: number | null) => void,
+) {
+  if (max < min) return
+  event.preventDefault()
+  const origin = event.clientY
+  const row = event.currentTarget.closest('.q-card') as HTMLElement | null
+  const height = row?.getBoundingClientRect().height || 68
+  let over = from
+  setOver(from)
+  const move = (ev: PointerEvent) => {
+    const shift = Math.round((ev.clientY - origin) / height)
+    over = Math.max(min, Math.min(max, from + shift))
+    setOver(over)
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    setOver(null)
+    if (over !== from) engine.move(from, over)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
 }
 
 export function Playlists() {
@@ -381,17 +440,19 @@ export function PlaylistView({ id }: { id: string }) {
         <button type="button" className="btn-ghost" onClick={flip}>{sort.dir === 'asc' ? 'A–Z' : 'Z–A'}</button>
       </div>
       {open && (
-        <div className="pl-more">
-          <input className="title-input" value={name} aria-label="Nome da playlist" onChange={(event) => setName(event.target.value)} onBlur={() => renamePlaylist(playlist.id, name)} />
-          <p className="lede">{ordered.length} faixas, na ordem escolhida.</p>
-          <div className="row-tools">
-            <button type="button" className="btn-primary" onClick={() => engine.playIds(ids, 0)}>Tocar aqui</button>
-            <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(ids, 0) }}>Aleatório</button>
-            <button type="button" className="btn-ghost" onClick={() => void downloadMany(playlist.name, ordered.map((track) => ({ id: track.id, title: track.title, artist: track.artist, duration: track.durationSec })))}>Baixar nesta playlist</button>
-            {job?.running && <button type="button" className="btn-ghost" onClick={() => cancelDownload()}>Cancelar {job.done}/{job.total}</button>}
-            {job && !job.running && job.failed.length > 0 && <p className="hint">{job.failed.length} faixas não baixaram. {job.failed[0]?.reason}</p>}
-            <button type="button" className="btn-ghost" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar</button>
-          </div>
+        <div className="pl-actions">
+          <button type="button" className="btn-primary" onClick={() => engine.playIds(ids, 0)}>Tocar aqui</button>
+          <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(ids, 0) }}>Aleatório</button>
+          <button type="button" className="btn-ghost" onClick={() => void downloadMany(playlist.name, ordered.map((track) => ({ id: track.id, title: track.title, artist: track.artist, duration: track.durationSec })))}>Baixar</button>
+          <details className="pl-menu">
+            <summary className="icon-btn" aria-label="Mais ações da playlist"><Icon name="more" /></summary>
+            <div>
+              <input className="field" value={name} aria-label="Nome da playlist" onChange={(event) => setName(event.target.value)} onBlur={() => renamePlaylist(playlist.id, name)} />
+              <button type="button" className="danger" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar playlist</button>
+            </div>
+          </details>
+          {job?.running && <button type="button" className="btn-ghost" onClick={() => cancelDownload()}>Cancelar {job.done}/{job.total}</button>}
+          {job && !job.running && job.failed.length > 0 && <p className="hint">{job.failed.length} não baixaram. {job.failed[0]?.reason}</p>}
         </div>
       )}
       <TrackList tracks={ordered} ids={ids} numbered={sort.key === 'original' && sort.dir === 'asc'} />
@@ -515,6 +576,19 @@ export function Settings() {
   )
 }
 
+function QueueSheetHead() {
+  const radioOf = usePlayerField('radioOf')
+  return (
+    <>
+      <div className="queue-head">
+        <h2>Fila</h2>
+        {radioOf && <p className="radio-badge">Rádio de {radioOf}</p>}
+      </div>
+      <QueueSheet />
+    </>
+  )
+}
+
 export function Sheets() {
   const nav = useNav()
   const sheet = nav.sheet
@@ -531,7 +605,7 @@ export function Sheets() {
         {sheet.name === 'edit' && <EditSheet id={sheet.id} />}
         {sheet.name === 'add' && <AddSheet id={sheet.id} />}
         {sheet.name === 'sleep' && <SleepSheet />}
-        {sheet.name === 'queue' && <><h2>Fila</h2><QueueSheet /></>}
+        {sheet.name === 'queue' && <QueueSheetHead />}
         {sheet.name === 'explain' && <ExplainSheet />}
         {sheet.name === 'confirm' && (
           <>

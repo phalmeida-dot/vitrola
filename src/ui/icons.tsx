@@ -32,6 +32,7 @@ type IconName =
   | 'monitor'
   | 'grip'
   | 'share'
+  | 'radio'
 
 const filled = new Set<IconName>(['play', 'pause', 'heartFill'])
 
@@ -107,6 +108,8 @@ function paths(name: IconName) {
       return <path d="M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" strokeWidth="2.8" />
     case 'share':
       return <><circle cx="6.5" cy="12" r="2.2" /><circle cx="17" cy="6.5" r="2.2" /><circle cx="17" cy="17.5" r="2.2" /><path d="m8.4 11 6.4-3.4M8.4 13l6.4 3.4" /></>
+    case 'radio':
+      return <><path d="M4.5 15a8 8 0 0 1 15 0" /><path d="M7.5 15a5 5 0 0 1 9 0" /><circle cx="12" cy="16.5" r="1.4" fill="currentColor" stroke="none" /></>
     default:
       return null
   }

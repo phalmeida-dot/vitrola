@@ -1,11 +1,11 @@
 {
   "errors": [],
   "notes": [
-    "saudação Boa tarde às 16h no fuso do aparelho",
+    "saudação Boa noite às 18h no fuso do aparelho",
     "troca da faixa zySAW_cOfQ8",
     "primeira da lista aberta: Tocando Em Frente",
     "youtube https://www.youtube.com/watch_videos?video_ids=d4Qxh8FsZjk,Vw0EMYl-TPM,0Jqt8F4xA5w,467LA9k",
-    "qualidade inicial {\"chip\":\"YouTube escolhe o áudio · máxima\",\"level\":\"max\",\"save\":\"0\",\"slot\":0}",
+    "qualidade inicial {\"chip\":\"Áudio direto · máxima\",\"level\":\"max\",\"save\":\"0\",\"slot\":0}",
     "player {\"title\":\"Tocando Em Frente\",\"iframe\":false,\"heading\":\"Tocando Em Frente\",\"actions\":true}",
     "motor de áudio presente",
     "player persistente visível para o navegador",

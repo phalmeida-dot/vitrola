@@ -319,14 +319,43 @@ describe('áudio, letra e rádio', () => {
     expect(instanceOrder('', [])[0]).toBe('https://eu.yt.chocolatemoo53.com')
   })
 
-  it('monta o rádio sem tirar a faixa atual da frente', () => {
+  it('monta o rádio com o artista, os parecidos e a playlist, sem esvaziar', () => {
     const tracks = [
-      { id: 'a', artist: 'Almir Sater', title: 'Agora', playCount: 2 },
-      { id: 'b', artist: 'Almir Sater', title: 'Depois', playCount: 5 },
-      { id: 'c', artist: 'Renato Teixeira', title: 'Outra', playCount: 1 },
-      { id: 'd', artist: 'Outro', title: 'Longe', playCount: 9 },
+      { id: 'a', artist: 'Almir Sater', title: 'Agora', playCount: 2, genre: 'Sertanejo', favorite: false },
+      { id: 'b', artist: 'Almir Sater, Continental', title: 'Depois', playCount: 5, genre: '', favorite: false },
+      { id: 'c', artist: 'Renato Teixeira', title: 'Outra', playCount: 1, genre: '', favorite: true },
+      { id: 'd', artist: 'Outro', title: 'Vizinha', playCount: 0, genre: 'Sertanejo', favorite: false },
+      { id: 'e', artist: 'Longe Demais', title: 'Nada', playCount: 9, genre: 'Rock', favorite: false },
     ] as Track[]
-    expect(radioQueue(tracks, 'a', ['Renato Teixeira'])).toEqual(['a', 'b', 'c'])
+    const station = radioQueue(tracks, 'a', ['Renato Teixeira'], ['a', 'd'])
+    expect(station.ids[0]).toBe('a')
+    expect(station.artist).toBe('Almir Sater')
+    expect(station.ids).toEqual(expect.arrayContaining(['b', 'c', 'd']))
+    expect(station.ids).not.toContain('e')
+    expect(new Set(station.ids).size).toBe(station.ids.length)
+  })
+
+  it('com uma música só do artista, ainda puxa o resto da discoteca', () => {
+    const tracks = [
+      { id: 'a', artist: 'Só Ele', title: 'Uma', playCount: 0, genre: '', favorite: false },
+      { id: 'z', artist: 'Outra Pessoa', title: 'Mais', playCount: 4, genre: 'MPB', favorite: true },
+    ] as Track[]
+    const station = radioQueue(tracks, 'a')
+    expect(station.ids).toEqual(['a', 'z'])
+  })
+
+  it('não passa de 50 faixas e mantém a atual na frente', () => {
+    const tracks = Array.from({ length: 80 }, (_, i) => ({
+      id: `t${i}`,
+      artist: 'Almir Sater',
+      title: `Faixa ${i}`,
+      playCount: i,
+      genre: '',
+      favorite: false,
+    })) as Track[]
+    const station = radioQueue(tracks, 't0')
+    expect(station.ids).toHaveLength(50)
+    expect(station.ids[0]).toBe('t0')
   })
 
   it('ordena a playlist sem perder a ordem original', () => {

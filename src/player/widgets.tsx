@@ -63,6 +63,7 @@ export function MiniPlayer() {
   const status = usePlayerField('status')
   const position = usePlayerField('position')
   const duration = usePlayerField('duration')
+  const directMiss = usePlayerField('directMiss')
   const { tracks, toggleFavorite } = useLibrary()
   const nav = useNav()
   const track = tracks.find((item) => item.id === trackId)
@@ -109,6 +110,13 @@ export function MiniPlayer() {
 
   return (
     <section className="mini" style={accentStyle(accent, ink)} data-mini onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerMove={onPointerMove} onPointerCancel={() => (drag.current.armed = false)}>
+      {directMiss && (
+        <p className="direct-note mini-note">
+          Áudio direto indisponível.
+          <button type="button" onClick={() => engine.useYouTubePlayer()}>Usar YouTube</button>
+          <button type="button" aria-label="Dispensar aviso" onClick={() => engine.dismissDirect()}>×</button>
+        </p>
+      )}
       <div className="mini-inner">
         <button type="button" className="mini-open" onClick={() => nav.openNow()} aria-label={`Abrir ${track.title}`}>
           <img src={track.thumbnail} alt="" crossOrigin="anonymous" />
@@ -143,7 +151,7 @@ export function NowPlaying() {
   const directMiss = usePlayerField('directMiss')
   const sleepUntil = usePlayerField('sleepUntil')
   const sleepEnd = usePlayerField('sleepEndOfTrack')
-  const { tracks, toggleFavorite, settings } = useLibrary()
+  const { tracks, playlists, toggleFavorite, settings } = useLibrary()
   const nav = useNav()
   const wide = useWide()
   const track = tracks.find((item) => item.id === trackId)
@@ -153,6 +161,8 @@ export function NowPlaying() {
   const playing = status === 'playing' || status === 'loading'
   const [lyrics, setLyrics] = useState(false)
   const [more, setMore] = useState(false)
+  const radioOf = usePlayerField('radioOf')
+  const radioGen = useRef(0)
 
   if (!open && !wide) {
     return <div className="now is-shut" ref={bindArt} />
@@ -234,24 +244,64 @@ export function NowPlaying() {
               {repeat === 'one' && <span className="repeat-badge">1</span>}
             </button>
           </div>
-          <div className="extras">
-            <button type="button" className={`icon-btn ${track.favorite ? 'is-hot' : ''}`} aria-label="Favoritar" onClick={() => toggleFavorite(track.id)}>
-              <Icon name={track.favorite ? 'heartFill' : 'heart'} />
-            </button>
-            <button type="button" className="icon-btn" aria-label="Adicionar à playlist" onClick={() => nav.openAdd(track.id)}>
-              <Icon name="plus" />
-            </button>
-            <button type="button" className={`icon-btn ${sleepUntil || sleepEnd ? 'is-on' : ''}`} aria-label="Temporizador" onClick={() => nav.openSleep()}>
-              <Icon name="clock" />
-            </button>
-            <button type="button" className="text-btn" aria-label="Velocidade" onClick={() => cycleSpeed(speed)}>
-              {String(speed).replace('.', ',')}×
-            </button>
-            <button type="button" className={`text-btn ${more ? 'is-on' : ''}`} aria-expanded={more} onClick={() => setMore((value) => !value)}>Mais</button>
+          <div className="deck" role="group" aria-label="Ações da faixa">
+            <div className="deck-row">
+              <button type="button" className={track.favorite ? 'is-on' : ''} aria-pressed={track.favorite} onClick={() => toggleFavorite(track.id)}>
+                <Icon name={track.favorite ? 'heartFill' : 'heart'} />
+                <span>Favorita</span>
+              </button>
+              <button type="button" onClick={() => nav.openAdd(track.id)}>
+                <Icon name="plus" />
+                <span>Playlist</span>
+              </button>
+              <button type="button" className={sleepUntil || sleepEnd ? 'is-on' : ''} aria-pressed={Boolean(sleepUntil || sleepEnd)} onClick={() => nav.openSleep()}>
+                <Icon name="clock" />
+                <span>Timer</span>
+              </button>
+              <button type="button" onClick={() => cycleSpeed(speed)} aria-label={`Velocidade ${String(speed).replace('.', ',')}×`}>
+                <b className="deck-rate">{String(speed).replace('.', ',')}×</b>
+                <span>Velocidade</span>
+              </button>
+            </div>
+            <div className="deck-row deck-row-3">
+              <button type="button" className={lyrics ? 'is-on' : ''} aria-pressed={lyrics} onClick={() => setLyrics((open) => !open)}>
+                <Icon name="music" />
+                <span>Letra</span>
+              </button>
+              <button
+                type="button"
+                className={radioOf ? 'is-on' : ''}
+                data-action="radio"
+                title="Tocar músicas parecidas deste artista"
+                aria-label="Rádio do artista. Tocar parecidas"
+                onClick={() => {
+                  const neighbors = playlists.flatMap((playlist) => playlist.trackIds.includes(track.id) ? playlist.trackIds : [])
+                  const local = radioQueue(tracks, track.id, [], neighbors)
+                  engine.startRadio(local.ids, local.artist)
+                  const word = local.ids.length === 1 ? 'música' : 'músicas'
+                  pushToast(`Rádio de ${local.artist}: ${local.ids.length} ${word} na fila`, { label: 'Ver fila', run: () => nav.openFila() })
+                  const gen = ++radioGen.current
+                  const id = track.id
+                  void relatedArtists(local.artist).then((names) => {
+                    if (gen !== radioGen.current || !names.length) return
+                    const next = radioQueue(tracks, id, names, neighbors)
+                    const same = next.ids.length === local.ids.length && next.ids.every((item, i) => item === local.ids[i])
+                    if (!same) engine.startRadio(next.ids, next.artist)
+                  })
+                }}
+              >
+                <Icon name="radio" />
+                <span>Rádio</span>
+              </button>
+              <button type="button" className={more ? 'is-on' : ''} aria-expanded={more} onClick={() => setMore((value) => !value)}>
+                <Icon name="more" />
+                <span>Mais</span>
+              </button>
+            </div>
           </div>
           {more && (
-            <div className="more-row">
-              <button type="button" className="text-btn" onClick={() => {
+            <div className="deck-more">
+              <button type="button" onClick={() => {
                 if (!videoOpen && settings.saveData) {
                   pushToast('Economia de dados está ligada. O vídeo fica oculto.')
                   return
@@ -260,28 +310,8 @@ export function NowPlaying() {
                 engine.setVideoOpen(next)
                 pushToast(next ? 'Vídeo: mostrando' : 'Vídeo: oculto')
               }}>{videoOpen ? 'Ocultar vídeo' : 'Mostrar vídeo'}</button>
-              <button type="button" className="text-btn" onClick={() => engine.openOnYouTube()}>Abrir no YouTube</button>
+              <button type="button" onClick={() => engine.openOnYouTube()}>Abrir no YouTube</button>
             </div>
-          )}
-          <div className="row-tools">
-            <button type="button" className={`text-btn ${lyrics ? 'is-on' : ''}`} onClick={() => setLyrics((open) => !open)}>Letra</button>
-            <button type="button" className="text-btn" onClick={() => {
-              engine.replaceQueue(radioQueue(tracks, track.id))
-              void relatedArtists(track.artist).then((names) => {
-                if (names.length) engine.replaceQueue(radioQueue(tracks, track.id, names))
-              })
-            }}>Rádio</button>
-          </div>
-          {lyrics && (
-            <div className="lyrics-slot">
-              <LyricsPanel title={track.title} artist={track.artist} duration={Math.round(total)} />
-            </div>
-          )}
-          {directMiss && (
-            <button type="button" className="fallback" onClick={() => engine.useYouTubePlayer()}>
-              Tocar no player do YouTube
-              <small>só se você aceitar · pode ter anúncio</small>
-            </button>
           )}
           <button type="button" className="mode-chip" onClick={() => nav.openSettings()}>
             {mode === 'embed' ? 'YouTube escolhe o áudio' : mode === 'video' ? 'Vídeo da instância' : 'Áudio direto'}
@@ -289,6 +319,18 @@ export function NowPlaying() {
             {sleepUntil ? ` · ${formatTime(Math.max(0, (sleepUntil - Date.now()) / 1000))}` : ''}
             {sleepEnd ? ' · fim da faixa' : ''}
           </button>
+          {directMiss && (
+            <p className="direct-note">
+              Áudio direto indisponível.
+              <button type="button" onClick={() => engine.useYouTubePlayer()}>Usar YouTube</button>
+              <button type="button" aria-label="Dispensar aviso" onClick={() => engine.dismissDirect()}>×</button>
+            </p>
+          )}
+          {lyrics && (
+            <div className="lyrics-slot">
+              <LyricsPanel title={track.title} artist={track.artist} duration={Math.round(total)} onClose={() => setLyrics(false)} />
+            </div>
+          )}
         </>
       ) : (
         <IdleDeck />
@@ -342,7 +384,7 @@ export function QueueSheet() {
       {items.length === 0 && <p className="muted">A fila está vazia.</p>}
       {items.map((item) => (
         <div key={`${item.id}-${item.position}`} className={`q-item ${item.position === index ? 'is-on' : ''} ${drag?.over === item.position ? 'is-over' : ''}`}>
-          <button type="button" className="q-play" onClick={() => engine.playIds(queue, item.position)}>
+          <button type="button" className="q-play" onClick={() => engine.playAt(item.position)}>
             <strong>{item.track?.title ?? 'Faixa removida'}</strong>
             <em>{item.track?.artist ?? ''}</em>
           </button>
@@ -442,9 +484,9 @@ function accentStyle(accent: string, ink: string): CSSProperties {
 }
 
 function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1000px)').matches)
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 1100px)')
+    const media = window.matchMedia('(min-width: 1000px)')
     const onChange = () => setWide(media.matches)
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)

@@ -27,6 +27,7 @@ export type PlayerSnapshot = {
   sleepEndOfTrack: boolean
   handoff: YoutubeHandoff | null
   handoffPrompt: boolean
+  radioOf: string | null
 }
 
 export type PlayerPersist = {
@@ -173,6 +174,7 @@ class PlayerEngine {
   private glitch = 0
   private embedTold = false
   private directMiss = false
+  private radioOf: string | null = null
   private failedUrls = new Set<string>()
   private goodBases: string[] = []
   private cache = new Map<string, { url: string; at: number; tier: AudioQuality; expires: number }>()
@@ -336,6 +338,7 @@ class PlayerEngine {
   }
 
   playIds(ids: string[], startIndex = 0) {
+    this.radioOf = null
     const queue = ids.filter(Boolean)
     if (!queue.length) {
       this.queue = []
@@ -359,6 +362,7 @@ class PlayerEngine {
   }
 
   cueIds(ids: string[], startIndex = 0) {
+    this.radioOf = null
     const queue = ids.filter(Boolean)
     if (!queue.length) return
     this.userPause()
@@ -604,6 +608,7 @@ class PlayerEngine {
   }
 
   clearUpcoming() {
+    this.radioOf = null
     this.queue = this.queue.slice(0, this.index + 1)
     if (this.orderBeforeShuffle) this.orderBeforeShuffle = this.queue.slice()
     this.publish()
@@ -777,7 +782,11 @@ class PlayerEngine {
     this.directMiss = true
     this.mode = 'audio'
     this.stopTicks()
-    this.hooks.onToast('Nenhuma instância entregou o áudio. O YouTube não foi aberto, para não começar com anúncio.')
+    this.publish()
+  }
+
+  dismissDirect() {
+    this.directMiss = false
     this.publish()
   }
 
@@ -810,6 +819,18 @@ class PlayerEngine {
       this.hooks.onToast('O vídeo da instância não tocou. Voltando ao áudio, sem o YouTube.')
       void this.tryAudioThenEmbed(id, start, gen)
     }
+  }
+
+  playAt(index: number) {
+    if (index < 0 || index >= this.queue.length) return
+    this.index = index
+    this.startCurrent(0)
+  }
+
+  /** Replace the queue with an artist station and keep the badge until the next manual play. */
+  startRadio(ids: string[], artist: string) {
+    this.radioOf = artist.trim() || null
+    this.replaceQueue(ids)
   }
 
   /** Swap the upcoming queue without touching the audible element. */
@@ -1308,6 +1329,7 @@ class PlayerEngine {
       sleepEndOfTrack: this.sleepEndOfTrack,
       handoff: this.handoff,
       handoffPrompt: this.handoffPrompt,
+      radioOf: this.radioOf,
     }
   }
 }
