@@ -9,7 +9,8 @@ import { sampleTracks } from '../src/lib/sample'
 import biblioteca from '../src/data/biblioteca.json'
 import { readSpotifyDump } from '../src/lib/spotify'
 import { splitTitle } from '../src/lib/text'
-import { formatTime } from '../src/lib/time'
+import { formatTime, greeting } from '../src/lib/time'
+import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
 import type { Track } from '../src/types'
 
 describe('links do YouTube', () => {
@@ -152,6 +153,39 @@ describe('áudio de instância', () => {
         videos: [{ videoId: 'djV11Xbc914', title: 'a-ha - Take On Me (Official Video)', author: 'a-ha' }],
       }),
     ).toEqual([{ id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha' }])
+  })
+})
+
+describe('saudação no horário local', () => {
+  it('usa a hora do relógio recebido, não um fuso fixo', () => {
+    expect(greeting(new Date(2026, 11, 5, 15, 30))).toBe('Boa tarde')
+    expect(greeting(new Date(2026, 11, 5, 9, 0))).toBe('Bom dia')
+    expect(greeting(new Date(2026, 11, 5, 19, 45))).toBe('Boa noite')
+    expect(greeting(new Date(2026, 11, 5, 2, 15))).toBe('Boa noite')
+    expect(greeting(new Date(2026, 11, 5, 11, 59))).toBe('Bom dia')
+    expect(greeting(new Date(2026, 11, 5, 12, 0))).toBe('Boa tarde')
+    expect(greeting(new Date(2026, 11, 5, 18, 0))).toBe('Boa noite')
+  })
+})
+
+describe('fila no YouTube', () => {
+  it('monta watch_videos em levas de 50 a partir da faixa atual', () => {
+    const ids = Array.from({ length: 120 }, (_, index) => `vid${String(index).padStart(8, '0')}11`.slice(0, 11))
+    const chunk = watchChunk(ids, 40)
+    expect(chunk.ids).toHaveLength(50)
+    expect(chunk.ids[0]).toBe(ids[40])
+    expect(chunk.end).toBe(90)
+    expect(chunk.url).toMatch(/^https:\/\/www\.youtube\.com\/watch_videos\?video_ids=/)
+    expect(chunk.url).toContain(ids[40]!)
+    expect(chunk.url).not.toContain(ids[90]!)
+    expect(watchChunk([], 0).url).toBeNull()
+  })
+
+  it('só pergunta onde parou depois que a aba do YouTube cobriu o app', () => {
+    expect(shouldPromptHandoff(true, false, true)).toBe(false)
+    expect(shouldPromptHandoff(true, true, false)).toBe(false)
+    expect(shouldPromptHandoff(true, true, true)).toBe(true)
+    expect(shouldPromptHandoff(false, true, true)).toBe(false)
   })
 })
 

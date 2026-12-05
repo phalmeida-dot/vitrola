@@ -1,5 +1,6 @@
 import { thumbnail } from '../lib/ids'
 import { fetchAudioFromInstance } from '../lib/youtube'
+import { shouldPromptHandoff, watchChunk, type YoutubeHandoff } from '../lib/youtube-handoff'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../lib/queue'
 import type { RepeatMode, Track } from '../types'
 
@@ -22,6 +23,8 @@ export type PlayerSnapshot = {
   videoOpen: boolean
   sleepUntil: number | null
   sleepEndOfTrack: boolean
+  handoff: YoutubeHandoff | null
+  handoffPrompt: boolean
 }
 
 export type PlayerPersist = {
@@ -34,6 +37,7 @@ export type PlayerPersist = {
   orderBeforeShuffle: string[] | null
   trackId: string | null
   videoOpen: boolean
+  handoff?: YoutubeHandoff | null
 }
 
 type Hooks = {
@@ -151,6 +155,9 @@ class PlayerEngine {
   private streamBase = ''
   private sleepUntil: number | null = null
   private sleepEndOfTrack = false
+  private handoff: YoutubeHandoff | null = null
+  private handoffPrompt = false
+  private handoffSawHidden = false
   private sleepTimer = 0
   private tickTimer = 0
   private nudgeTimer = 0
@@ -189,6 +196,12 @@ class PlayerEngine {
     })
     this.snap = this.makeSnap()
     document.addEventListener('visibilitychange', () => this.onVisibility())
+    window.addEventListener('pageshow', () => {
+      if (this.handoff?.active) {
+        this.handoffPrompt = true
+        this.publish()
+      }
+    })
     this.bindSession()
   }
 
@@ -226,6 +239,8 @@ class PlayerEngine {
     this.orderBeforeShuffle = saved.orderBeforeShuffle
     this.trackId = saved.trackId
     this.videoOpen = Boolean(saved.videoOpen)
+    this.handoff = saved.handoff?.active ? saved.handoff : null
+    this.handoffPrompt = false
     this.duration = this.hooks.track(saved.trackId)?.durationSec ?? 0
     this.status = 'paused'
     this.wantsPlaying = false
@@ -253,6 +268,83 @@ class PlayerEngine {
       this.index = index
     }
     this.startCurrent(0)
+  }
+
+  cueIds(ids: string[], startIndex = 0) {
+    const queue = ids.filter(Boolean)
+    if (!queue.length) return
+    this.userPause()
+    this.queue = queue
+    this.orderBeforeShuffle = null
+    this.shuffle = false
+    this.index = Math.min(Math.max(0, startIndex), queue.length - 1)
+    this.trackId = this.queue[this.index] ?? null
+    this.position = 0
+    this.duration = this.trackId ? (this.hooks.track(this.trackId)?.durationSec ?? 0) : 0
+    this.status = 'paused'
+    this.publish()
+    this.persistSoon()
+  }
+
+  openOnYouTube(): string | null {
+    if (!this.queue.length && this.trackId) this.queue = [this.trackId]
+    const chunk = watchChunk(this.queue, this.queue.length ? this.index : 0)
+    if (!chunk.url) {
+      this.hooks.onToast('Escolha uma faixa antes de abrir no YouTube.')
+      return null
+    }
+    const popup = window.open(chunk.url, '_blank', 'noopener,noreferrer')
+    if (!popup) {
+      this.hooks.onToast('O Brave bloqueou a nova aba. Permita pop-ups deste site e toque de novo.')
+      return null
+    }
+    this.hooks.onToast('Fila aberta no YouTube. Aqui a posição continua nesta faixa.')
+    this.userPause()
+    this.handoff = {
+      active: true,
+      index: this.index,
+      openedAt: Date.now(),
+      chunkStart: chunk.start,
+      chunkEnd: chunk.end,
+      total: chunk.total,
+    }
+    this.handoffPrompt = false
+    this.handoffSawHidden = false
+    this.publish()
+    this.persistSoon()
+    return chunk.url
+  }
+
+  dismissHandoff() {
+    this.handoffPrompt = false
+    this.publish()
+  }
+
+  showHandoffPrompt() {
+    if (!this.handoff?.active) return
+    this.handoffPrompt = true
+    this.publish()
+  }
+
+  clearHandoff() {
+    this.handoff = null
+    this.handoffPrompt = false
+    this.handoffSawHidden = false
+    this.publish()
+    this.persistSoon()
+  }
+
+  nudgeQueue(delta: number) {
+    if (!this.queue.length) return
+    const next = Math.min(this.queue.length - 1, Math.max(0, this.index + delta))
+    this.index = next
+    this.trackId = this.queue[next] ?? null
+    this.position = 0
+    this.duration = this.trackId ? (this.hooks.track(this.trackId)?.durationSec ?? 0) : 0
+    if (this.handoff) this.handoff = { ...this.handoff, index: next }
+    this.status = 'paused'
+    this.publish()
+    this.persistSoon()
   }
 
   replaceId(from: string, to: string) {
@@ -786,10 +878,17 @@ class PlayerEngine {
   }
 
   private onVisibility() {
-    if (document.visibilityState === 'hidden') {
+    const visible = document.visibilityState === 'visible'
+    if (!visible) {
+      if (this.handoff?.active) this.handoffSawHidden = true
       void this.releaseWakeLock()
       if (this.wantsPlaying && this.mode === 'embed') this.nudge()
       return
+    }
+    if (shouldPromptHandoff(Boolean(this.handoff?.active), this.handoffSawHidden, true)) {
+      this.handoffPrompt = true
+      this.handoffSawHidden = false
+      this.publish()
     }
     this.clearNudge()
     if (this.wantsPlaying && this.status !== 'playing') {
@@ -972,6 +1071,7 @@ class PlayerEngine {
         orderBeforeShuffle: this.orderBeforeShuffle?.slice() ?? null,
         trackId: this.trackId,
         videoOpen: this.videoOpen,
+        handoff: this.handoff,
       })
     }, 350)
   }
@@ -998,6 +1098,8 @@ class PlayerEngine {
       videoOpen: this.videoOpen,
       sleepUntil: this.sleepUntil,
       sleepEndOfTrack: this.sleepEndOfTrack,
+      handoff: this.handoff,
+      handoffPrompt: this.handoffPrompt,
     }
   }
 }

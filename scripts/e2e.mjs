@@ -60,10 +60,19 @@ function watch(page) {
   })
 }
 
+/** @typedef {Window & { __opened?: string }} TestWindow */
 const page = await browser.newPage()
 watch(page)
+await page.emulateTimezone('America/Manaus')
 await page.goto(base, { waitUntil: 'domcontentloaded' })
 await page.waitForFunction(() => document.body.innerText.includes('Audiofilia'))
+const greet = await page.$eval('[data-greeting]', (el) => ({
+  text: el.textContent?.trim() ?? '',
+  hour: Number(el.getAttribute('data-hour')),
+}))
+const expected = greet.hour < 5 || greet.hour >= 18 ? 'Boa noite' : greet.hour < 12 ? 'Bom dia' : 'Boa tarde'
+if (greet.text !== expected) errors.push(`saudação ${greet.text} para hora local ${greet.hour}`)
+else notes.push(`saudação ${greet.text} às ${greet.hour}h no fuso do aparelho`)
 
 async function grab(width, height, name) {
   await prepare(page, width, height)
@@ -74,6 +83,15 @@ async function grab(width, height, name) {
 
 await prepare(page, 390, 844)
 await shot(page, 'phone-390-inicio')
+
+const desk = await browser.newPage()
+watch(desk)
+await desk.emulateTimezone('America/Manaus')
+await desk.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
+await desk.goto(base, { waitUntil: 'domcontentloaded' })
+await desk.waitForFunction(() => document.body.innerText.includes('Escolha uma cor'))
+await shot(desk, 'desktop-1440-ocioso')
+await desk.close()
 
 await page.evaluate(() => [...document.querySelectorAll('.tabbar button')].find((button) => button.textContent?.includes('Músicas'))?.click())
 await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Músicas')
@@ -102,6 +120,19 @@ await page.waitForFunction(() => document.body.innerText.includes('faixas, na or
 const firstPlaylistTitle = await page.$eval('.track-title', (el) => el.textContent)
 notes.push(`primeira da lista aberta: ${firstPlaylistTitle}`)
 await shot(page, 'phone-390-playlist')
+
+await page.evaluate(() => {
+  window.__opened = ''
+  window.open = (url) => {
+    window.__opened = String(url)
+    return window
+  }
+})
+await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Tocar no YouTube'))?.click())
+const opened = await page.evaluate(() => window.__opened || '')
+if (!opened.includes('https://www.youtube.com/watch_videos?video_ids=')) errors.push(`url do YouTube inesperada: ${opened.slice(0, 120)}`)
+else notes.push(`youtube ${opened.slice(0, 90)}`)
+await page.evaluate(() => document.querySelector('[data-handoff] button.btn-primary, [data-handoff] .sheet-backdrop')?.click())
 
 await page.evaluate(() => document.querySelector('button[aria-label^="Tocar "]')?.click())
 await page.waitForSelector('[data-mini]', { timeout: 8000 })
@@ -172,9 +203,10 @@ await shot(offline, 'phone-390-offline')
 await writeFile(`${out}/notas.json`, JSON.stringify({ errors, notes, session }, null, 2))
 await browser.close()
 preview.kill('SIGTERM')
+console.log(notes.join('\n'))
 if (errors.length) {
   console.error(errors.join('\n'))
   process.exit(1)
 }
-console.log(notes.join('\n'))
 console.log('e2e ok')
+process.exit(0)

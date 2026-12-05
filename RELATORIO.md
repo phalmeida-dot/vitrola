@@ -4,21 +4,17 @@ App: **Vitrola**. Discoteca no próprio aparelho, em português do Brasil. A bib
 
 ## Tela apagada, por plataforma
 
-O caminho padrão é o player oficial do YouTube (`youtube.com/embed`), dentro da página, com a imagem da capa por cima. O vídeo só aparece se você pedir. A sessão de mídia recebe título, artista, play, pause, anterior, próxima e busca de 10 segundos.
+O caminho que usa o Brave exatamente como você já usa é **Tocar no YouTube**. O botão monta `https://www.youtube.com/watch_videos?video_ids=...` com até 50 faixas a partir da atual e abre numa aba nova. Lá valem os Escudos e a reprodução em segundo plano. A fila daqui não é apagada: ao voltar, um aviso deixa ajustar se você pulou faixas e continuar no Vitrola, ou abrir a próxima leva de 50. Testei a URL gerada: a Aline começa em `d4Qxh8FsZjk` (“Tocando Em Frente”).
 
-Testado neste ambiente, em Chromium:
+O player incorporado continua disponível para ouvir com a tela ligada. Ele monta o iframe, mostra a duração e preenche a sessão de mídia. Não garante a tela apagada. Não há celular Android nesta máquina.
 
-- O iframe monta, a interface passa a mostrar pausa (está tocando) e a duração, e `navigator.mediaSession.metadata.title` fica com o nome da faixa. Exemplo real: “Tocando Em Frente”, 3:30.
-- Não há celular Android nesta máquina, então não deu para apagar uma tela de verdade. O comando interno do Chrome para simular a página escondida não existe nesta versão.
+- **Android, Brave, botão Tocar no YouTube.** Este é o caminho da tela apagada. Depende de **Configurações → Mídia → Reprodução em segundo plano** e dos Escudos ligados, os mesmos de youtube.com.
+- **Android, player desta página.** O Brave não segura um iframe de outro site do mesmo jeito que segura o YouTube. Relato da comunidade, abril de 2025: o áudio do iframe para quando a tela apaga.
+- **Android, Chrome.** Sem Escudos, e o iframe também pode pausar.
+- **Computador.** A aba do YouTube segue tocando ao mudar de programa. A janela do Vitrola, com o player incorporado, pode parar se o sistema suspender a janela.
+- **APK.** Não incluí. Um TWA abre no Chrome, então perde os Escudos do Brave. Um Capacitor com serviço em primeiro plano mantém o processo vivo, mas o próprio YouTube pausa o vídeo incorporado quando a página fica escondida. O pacote não entregaria a tela apagada e ainda sairia do Brave. O botão que abre youtube.com entrega.
 
-O que isso significa na prática:
-
-- **Android, Brave.** A reprodução com a tela apagada que você já usa vale para o site do YouTube aberto no Brave, com **Reprodução em segundo plano** ligada. Um vídeo incorporado em outro site — e o Vitrola é outro site — o Brave não segura do mesmo jeito. Há relato na comunidade do Brave, de abril de 2025, de que o áudio para quando a tela apaga se o vídeo está num iframe. O app pede para o player continuar quando a página esconde, mas se o Brave congelar o quadro, esse pedido não chega. Não vou dizer que a tela apagada está garantida.
-- **Android, Chrome.** O mesmo limite do iframe, e ainda por cima os anúncios, porque não há Escudos.
-- **Computador, Brave.** A janela instalada segue tocando quando você muda de programa, enquanto a página continua viva. Bloquear a tela do computador pode suspender a janela. Também não há garantia.
-- **Tablet.** Igual ao celular. O layout muda (barra lateral), o player é o mesmo.
-
-Existe um segundo caminho, desligado por padrão: em **Ajustes → Áudio direto**, um endereço de API Invidious ou Piped. Aí o som sai de um elemento de áudio da própria página, que o Android trata como música e mantém com a tela apagada, com notificação. Em dezembro de 2026 as instâncias públicas testadas daqui estavam fora, fechadas ou exigindo chave (o Piped anunciou encerramento; o Cobalt responde que falta um JWT). Por isso o padrão é o player do YouTube, que toca. Se uma instância sua responder, o app usa o áudio direto sem você precisar atualizar o código.
+Áudio direto, em Ajustes, continua opcional para quem tiver uma instância Invidious ou Piped. As públicas testadas daqui, em dezembro de 2026, estavam fora ou pediam chave.
 
 ## Anúncios
 
@@ -61,7 +57,8 @@ Três faixas estão com confiança baixa e catorze com média. Todas têm altern
 
 ## O que foi testado
 
-- 14 testes de lógica, inclusive o JSON real: 199 vídeos, Audiofilia e Aline com 100 entradas cada, Lanterna duas vezes, 3 baixas e 14 médias com alternativa.
+- 17 testes de lógica, inclusive o JSON real, a saudação por hora local e a URL `watch_videos` em levas de 50.
+- Saudação no fuso America/Manaus: 15h, “Boa tarde”. No teste anterior a máquina estava em UTC à noite, por isso dizia “Boa noite”. O relógio é o do aparelho.
 - `npm run build` gera o site estático e o service worker.
 - No navegador, sem erro de console do app: início em 360, 390 e no tema claro; músicas; busca por Vangelis; playlist na ordem (Aline começa em “Tocando Em Frente”); troca de uma faixa baixa; tocador com capa, tempos e controles; fila; tablet 768 e 1024; desktop 1440; ajustes; recarregar offline com Audiofilia e Aline ainda na tela.
 - Playback: iframe do YouTube montado e sessão de mídia com o título da faixa.
@@ -74,6 +71,10 @@ Três faixas estão com confiança baixa e catorze com média. Todas têm altern
 - Tela apagada não está garantida no player incorporado. O ajuste do Brave ajuda no site do YouTube, não necessariamente aqui.
 - Não há instância pública de áudio direto confiável a partir deste ambiente, em dezembro de 2026.
 - O app não baixa o arquivo de áudio.
+
+## Hospedagem
+
+O build é estático. Sem `VITE_BASE`, os arquivos usam caminho relativo e abrem numa subpasta. O workflow `.github/workflows/pages.yml` está pronto para GitHub Pages em `/vitrola/`: ele roda os testes, gera o site e publica só se o Pages do repositório estiver ligado em GitHub Actions. Não publiquei nada.
 
 ## Código
 

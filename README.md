@@ -4,6 +4,10 @@ Discoteca pessoal do Raphael. A lista fica no aparelho e funciona sem rede. A in
 
 A biblioteca inicial são as 100 primeiras faixas de **Audiofilia** e as 100 primeiras de **Aline**, na ordem original, cada uma ligada a um vídeo do YouTube que respondeu ao oEmbed. Faixas com confiança média ou baixa aparecem com uma etiqueta. Um toque troca o vídeo pela alternativa guardada. Outro toque desfaz.
 
+A saudação usa a hora do aparelho: de manhã, de tarde, de noite.
+
+Para ouvir com a tela apagada, use **Tocar no YouTube**. A fila abre em `youtube.com` (até 50 vídeos por vez), onde o Brave já continua o áudio e os Escudos bloqueiam anúncio. Ao voltar, o Vitrola permanece na mesma faixa. Não há APK: um pacote Android não faz o vídeo incorporado sobreviver à tela apagada, e um TWA abriria no Chrome, sem os Escudos.
+
 ## Rodar
 
 ```bash
@@ -21,7 +25,7 @@ npm run build
 npm run preview
 ```
 
-A pasta `dist/` é o site. Qualquer hospedagem estática serve. Tem que ser a raiz do endereço, porque o app é uma página só. Não precisa de servidor, banco nem chave.
+A pasta `dist/` é o site. Qualquer hospedagem estática serve. O build usa caminho relativo, então também funciona numa subpasta. No GitHub Pages, o workflow `.github/workflows/pages.yml` publica em `/vitrola/` quando o repositório se chama vitrola e o Pages está ligado em GitHub Actions. Nada disso é publicado daqui.
 
 ## Instalar no Brave
 

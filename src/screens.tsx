@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
 import { filterTracks, groupTracks, sortTracks, uniqueValues } from './lib/search'
+import { playlistPaint } from './lib/palette'
 import { sortPlaylists } from './lib/spotify'
 import { formatTime, greeting } from './lib/time'
 import { summary, useLibrary } from './state'
 import { needsReview, type GroupBy, type SortKey, type Track } from './types'
-import { Icon, Mark } from './ui/icons'
+import { Icon } from './ui/icons'
 import { useNav } from './ui/nav'
 import { orderedTracks, TrackRow } from './ui/track'
 
@@ -22,7 +23,7 @@ export function Home() {
   const recent = [...tracks].filter((track) => track.lastPlayedAt).sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)).slice(0, 8)
   return (
     <div className="page">
-      <p className="kicker">{greeting()}</p>
+      <p className="kicker" data-greeting={greeting()} data-hour={new Date().getHours()}>{greeting()}</p>
       <h1>Sua discoteca</h1>
       <p className="lede">
         {tracks.length} faixas no aparelho. A rede só entra na hora de tocar.
@@ -34,11 +35,14 @@ export function Home() {
         {ordered.map((playlist) => {
           const list = orderedTracks(playlist.trackIds, tracks)
           const pending = list.filter(needsReview).length
+          const paint = playlistPaint(playlist.name)
           return (
-            <button key={playlist.id} type="button" className="playlist-card" onClick={() => nav.openPlaylist(playlist.id)}>
-              <span className="playlist-mark"><Mark /></span>
-              <strong>{playlist.name}</strong>
-              <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
+            <button key={playlist.id} type="button" className="playlist-card" style={paintStyle(paint)} onClick={() => nav.openPlaylist(playlist.id)}>
+              <Mosaic tracks={list} />
+              <span>
+                <strong>{playlist.name}</strong>
+                <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
+              </span>
             </button>
           )
         })}
@@ -181,8 +185,8 @@ export function Playlists() {
       </form>
       <div className="stack">
         {sortPlaylists(playlists).map((playlist) => (
-          <button key={playlist.id} type="button" className="group-row" onClick={() => nav.openPlaylist(playlist.id)}>
-            <span className="playlist-mark"><Mark /></span>
+          <button key={playlist.id} type="button" className="group-row" style={paintStyle(playlistPaint(playlist.name))} onClick={() => nav.openPlaylist(playlist.id)}>
+            <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
             <span>
               <strong>{playlist.name}</strong>
               <em>{playlist.trackIds.length} faixas · {orderedTracks(playlist.trackIds, tracks).filter(needsReview).length} para rever</em>
@@ -206,7 +210,8 @@ export function PlaylistView({ id }: { id: string }) {
       <input className="title-input" value={name} aria-label="Nome da playlist" onChange={(event) => setName(event.target.value)} onBlur={() => renamePlaylist(playlist.id, name)} />
       <p className="lede">{list.length} faixas, na ordem da lista.</p>
       <div className="row-tools">
-        <button type="button" className="btn-primary" onClick={() => engine.playIds(playlist.trackIds, 0)}>Tocar</button>
+        <button type="button" className="btn-primary" onClick={() => engine.playIds(playlist.trackIds, 0)}>Tocar aqui</button>
+        <button type="button" className="btn-youtube" onClick={() => { engine.cueIds(playlist.trackIds, 0); engine.openOnYouTube() }}>Tocar no YouTube</button>
         <button type="button" className="btn-ghost" onClick={() => { engine.setShuffle(true); engine.playIds(playlist.trackIds, 0) }}>Aleatório</button>
         <button type="button" className="btn-ghost" onClick={() => nav.confirm({ title: 'Apagar playlist?', body: 'As faixas continuam na discoteca.', ok: 'Apagar', danger: true, run: () => deletePlaylist(playlist.id) })}>Apagar</button>
       </div>
@@ -271,6 +276,11 @@ export function Settings() {
             </>
           )}
         </ol>
+      </section>
+      <section>
+        <h2>Tela apagada</h2>
+        <p className="hint">O caminho que usa o Brave do jeito que você já usa é “Tocar no YouTube”. A fila abre em youtube.com, em levas de até 50, com os Escudos e a reprodução em segundo plano. Ao voltar, a discoteca continua na mesma faixa. O player incorporado desta página não garante a tela apagada.</p>
+        <p className="hint">Um APK com serviço em primeiro plano não resolve: o YouTube pausa o vídeo incorporado quando a página fica escondida, e um TWA abriria no Chrome, sem os Escudos do Brave. Por isso não há pacote Android.</p>
       </section>
       <section>
         <h2>Áudio direto</h2>
@@ -469,7 +479,7 @@ function ExplainSheet() {
       {mode === 'audio' ? (
         <p>Esta faixa toca num áudio da própria página. Ela segue com a tela apagada, e os controles aparecem na notificação. Não há anúncio porque o player de vídeo não entra.</p>
       ) : (
-        <p>Esta faixa toca no player incorporado do YouTube. Os Escudos do Brave bloqueiam os anúncios dele. Com a tela apagada, o Brave segura o áudio de forma confiável no site do YouTube; num player incorporado, o som pode pausar. O Vitrola pede para continuar e mostra os controles na sessão de mídia quando o sistema deixa.</p>
+        <p>Esta faixa toca no player incorporado. Os Escudos bloqueiam anúncio aqui quando dá. Com a tela apagada, o caminho certo é “Tocar no YouTube”: a fila abre no próprio youtube.com, onde o Brave já continua o áudio. O player desta página pode pausar.</p>
       )}
     </>
   )
@@ -485,6 +495,21 @@ function TrackList({ tracks, ids, numbered = false }: { tracks: Track[]; ids?: s
       ))}
     </div>
   )
+}
+
+function Mosaic({ tracks }: { tracks: Track[] }) {
+  const cells = tracks.slice(0, 4)
+  return (
+    <span className="mosaic" aria-hidden="true">
+      {cells.map((track, index) => (
+        <img key={`${track.id}-${index}`} src={track.thumbnail} alt="" crossOrigin="anonymous" />
+      ))}
+    </span>
+  )
+}
+
+function paintStyle(paint: { a: string; b: string }): CSSProperties {
+  return { '--pa': paint.a, '--pb': paint.b } as CSSProperties
 }
 
 function CoverCard({ track }: { track: Track }) {

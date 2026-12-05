@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { engine } from './player/engine'
+import { usePlayerField } from './player/use-player'
 import { MiniPlayer, NowPlaying, Stage } from './player/widgets'
 import { CollectionView, Home, Music, PlaylistView, Playlists, Search, Settings, Sheets } from './screens'
 import { LibraryProvider, useLibrary } from './state'
@@ -98,6 +99,8 @@ function Shell() {
         <TabButton tab="playlists" icon="list" label="Playlists" />
       </nav>
       <Sheets />
+      <YoutubeBanner />
+      <YoutubeReturn />
       <Stage />
       <Toasts />
     </div>
@@ -121,6 +124,47 @@ function TabButton({ tab, icon, label }: { tab: Tab; icon: 'home' | 'search' | '
       <Icon name={icon} />
       <span>{label}</span>
     </button>
+  )
+}
+
+function YoutubeBanner() {
+  const handoff = usePlayerField('handoff')
+  const prompt = usePlayerField('handoffPrompt')
+  if (!handoff?.active || prompt) return null
+  return (
+    <button type="button" className="handoff-banner" onClick={() => engine.showHandoffPrompt()}>
+      Fila aberta no YouTube. Toque para ajustar onde parou.
+    </button>
+  )
+}
+
+function YoutubeReturn() {
+  const prompt = usePlayerField('handoffPrompt')
+  const handoff = usePlayerField('handoff')
+  const trackId = usePlayerField('trackId')
+  const { tracks } = useLibrary()
+  if (!prompt || !handoff?.active) return null
+  const track = tracks.find((item) => item.id === trackId)
+  const remaining = Math.max(0, handoff.total - handoff.chunkEnd)
+  return (
+    <div className="sheet-root" data-handoff>
+      <button type="button" className="sheet-backdrop" aria-label="Fechar" onClick={() => engine.dismissHandoff()} />
+      <div className="sheet" role="dialog" aria-modal="true">
+        <div className="sheet-grab" />
+        <h2>Voltou do YouTube</h2>
+        <p>A fila ficou neste ponto. O Vitrola não vê em qual faixa o YouTube parou, então ajuste se você avançou.</p>
+        {track && <p className="lede">{track.title} · {track.artist}</p>}
+        <div className="row-tools">
+          <button type="button" className="btn-ghost" onClick={() => engine.nudgeQueue(-1)}>Anterior</button>
+          <button type="button" className="btn-ghost" onClick={() => engine.nudgeQueue(1)}>Pulei esta</button>
+        </div>
+        <div className="row-tools">
+          <button type="button" className="btn-primary" onClick={() => { engine.dismissHandoff(); engine.resume() }}>Continuar aqui</button>
+          <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>Abrir de novo</button>
+          {remaining > 0 && <button type="button" className="btn-ghost" onClick={() => { engine.nudgeQueue(handoff.chunkEnd - handoff.index); engine.openOnYouTube() }}>Próxima leva</button>}
+        </div>
+      </div>
+    </div>
   )
 }
 

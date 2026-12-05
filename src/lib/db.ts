@@ -13,6 +13,14 @@ export type PlayerPersist = {
   orderBeforeShuffle: string[] | null
   trackId: string | null
   videoOpen: boolean
+  handoff?: {
+    active: boolean
+    index: number
+    openedAt: number
+    chunkStart: number
+    chunkEnd: number
+    total: number
+  } | null
 }
 
 type KvValue = Settings | PlayerPersist | boolean

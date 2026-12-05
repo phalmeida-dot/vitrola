@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { accentFromId, accentFromImage, inkFor } from '../lib/color'
 import { formatTime } from '../lib/time'
 import { useLibrary } from '../state'
-import type { Track } from '../types'
+import { needsReview, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
 import { engine, PLAYBACK_SPEEDS } from './engine'
@@ -184,7 +184,7 @@ export function NowPlaying() {
           <Icon name="queue" />
         </button>
       </header>
-      <div className={`art-window ${videoOpen ? 'show-video' : ''}`} ref={bindArt} data-drag-sheet>
+      <div className={track ? `art-window ${videoOpen ? 'show-video' : ''}` : 'art-anchor'} ref={bindArt} data-drag-sheet>
         {track && !videoOpen && (
           <img className="cover" src={track.thumbnail} alt="" crossOrigin="anonymous" onError={(event) => (event.currentTarget.hidden = true)} />
         )}
@@ -234,6 +234,10 @@ export function NowPlaying() {
               <Icon name="video" />
             </button>
           </div>
+          <button type="button" className="btn-youtube" onClick={() => engine.openOnYouTube()}>
+            Tocar no YouTube
+            <small>tela apagada, com os Escudos</small>
+          </button>
           <button type="button" className="mode-chip" onClick={() => nav.openExplain()}>
             {mode === 'audio' ? 'Áudio direto' : 'Via YouTube'}
             {sleepUntil ? ` · ${formatTime(Math.max(0, (sleepUntil - Date.now()) / 1000))}` : ''}
@@ -241,12 +245,43 @@ export function NowPlaying() {
           </button>
         </>
       ) : (
-        <div className="now-empty">
-          <h2>Nada tocando</h2>
-          <p>Escolha uma faixa na Audiofilia ou na Aline.</p>
-        </div>
+        <IdleDeck />
       )}
     </section>
+  )
+}
+
+function IdleDeck() {
+  const { tracks, playlists } = useLibrary()
+  const nav = useNav()
+  const review = tracks.filter(needsReview).slice(0, 3)
+  const picks = tracks.slice(0, 8)
+  const ordered = [...playlists].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  return (
+    <div className="idle">
+      <div className="idle-mosaic" aria-hidden="true">
+        {picks.slice(0, 4).map((track, index) => (
+          <img key={`${track.id}-${index}`} src={track.thumbnail} alt="" crossOrigin="anonymous" />
+        ))}
+      </div>
+      <h2>Escolha uma cor</h2>
+      <p>A fila continua no aparelho. Para a tela apagada, abra no YouTube.</p>
+      <div className="idle-actions">
+        {ordered.slice(0, 2).map((playlist) => (
+          <button key={playlist.id} type="button" className="btn-ghost" onClick={() => nav.openPlaylist(playlist.id)}>{playlist.name}</button>
+        ))}
+      </div>
+      {review.length > 0 && (
+        <div className="idle-list">
+          {review.map((track) => (
+            <button key={track.id} type="button" onClick={() => engine.playIds([track.id], 0)}>
+              <img src={track.thumbnail} alt="" crossOrigin="anonymous" />
+              <span><strong>{track.title}</strong><em>{track.artist}</em></span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
