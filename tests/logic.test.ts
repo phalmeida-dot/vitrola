@@ -4,7 +4,8 @@ import { parseImport, toCsv, toJson, toUrlList } from '../src/lib/import-export'
 import { coverCandidates, normalizeThumbnail, parsePlaylistId, parseVideoId, thumbnail } from '../src/lib/ids'
 import { pickAudio, pickTracksFromPlaylistPayload } from '../src/lib/payload'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../src/lib/queue'
-import { filterTracks, sortTracks } from '../src/lib/search'
+import { filterPlaylists, filterTracks, matchesQuery, sortTracks } from '../src/lib/search'
+import { migratePlays, recordPlay, topHomePlaylists, type PlayStore } from '../src/lib/plays'
 import { sampleTracks } from '../src/lib/sample'
 import biblioteca from '../src/data/biblioteca.json'
 import { readSpotifyDump } from '../src/lib/spotify'
@@ -454,5 +455,113 @@ describe('catálogo embutido', () => {
     const skip = mergeCatalog(again.tracks, again.playlists, catalog, 2)
     expect(skip.applied).toBe(false)
     expect(skip.addedTracks).toBe(0)
+  })
+})
+
+
+describe('buscador de playlists', () => {
+  const lists = [
+    { name: "(,1920's ,1930's ,1940's),Torch Singers..." },
+    { name: 'Top Sertanejo Clássico' },
+    { name: 'Audiofilia' },
+    { name: 'Aline' },
+    { name: 'Café com Jazz' },
+    { name: 'ERA — Divano' },
+  ]
+
+  it('ignora acento, maiúscula, pontuação e a ordem das palavras', () => {
+    expect(filterPlaylists(lists, 'top sertanejo').map((item) => item.name)).toEqual(['Top Sertanejo Clássico'])
+    expect(filterPlaylists(lists, 'sertanejo top').map((item) => item.name)).toEqual(['Top Sertanejo Clássico'])
+    expect(filterPlaylists(lists, 'AUDIOFILIA').map((item) => item.name)).toEqual(['Audiofilia'])
+    expect(filterPlaylists(lists, 'audiofilia').map((item) => item.name)).toEqual(['Audiofilia'])
+    expect(filterPlaylists(lists, '1940').map((item) => item.name)).toEqual(["(,1920's ,1930's ,1940's),Torch Singers..."])
+    expect(filterPlaylists(lists, "1940's").map((item) => item.name)).toEqual(["(,1920's ,1930's ,1940's),Torch Singers..."])
+    expect(filterPlaylists(lists, 'cafe').map((item) => item.name)).toEqual(['Café com Jazz'])
+    expect(filterPlaylists(lists, 'divano').map((item) => item.name)).toEqual(['ERA — Divano'])
+    expect(filterPlaylists(lists, 'era divano').map((item) => item.name)).toEqual(['ERA — Divano'])
+    expect(filterPlaylists(lists, 'divano era').map((item) => item.name)).toEqual(['ERA — Divano'])
+    expect(filterPlaylists(lists, 'sert').map((item) => item.name)).toEqual(['Top Sertanejo Clássico'])
+    expect(filterPlaylists(lists, 'xyzzy')).toEqual([])
+    expect(filterPlaylists(lists, '   ')).toHaveLength(lists.length)
+  })
+
+  it('usa o mesmo critério nas faixas', () => {
+    const tracks = sampleTracks()
+    expect(matchesQuery('cafe', 'Café com Jazz')).toBe(true)
+    expect(matchesQuery('a-ha', 'a-ha')).toBe(true)
+    expect(filterTracks(tracks, { query: 'a-ha' }).map((track) => track.title)).toEqual(['Take On Me'])
+    expect(filterTracks(tracks, { query: 'take on' }).map((track) => track.title)).toEqual(['Take On Me'])
+    expect(filterTracks(tracks, { query: 'me take' }).map((track) => track.title)).toEqual(['Take On Me'])
+    const withYear = { ...tracks[0], title: "Torch Singers 1940's", artist: 'Vários' }
+    expect(filterTracks([withYear], { query: '1940' }).map((track) => track.title)).toEqual(["Torch Singers 1940's"])
+  })
+})
+
+describe('playlists da capa e histórico de toques', () => {
+  function mem(): PlayStore {
+    const data = new Map<string, string>()
+    return {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => {
+        data.set(key, value)
+      },
+    }
+  }
+
+  function lists() {
+    return [
+      { name: 'Pequena', trackIds: ['a'] },
+      { name: 'Audiofilia', trackIds: ['a', 'b', 'c', 'd', 'e'] },
+      { name: 'Aline', trackIds: ['f', 'g', 'h'] },
+      { name: 'Top Sertanejo Clássico', trackIds: ['i', 'j', 'k', 'l'] },
+      { name: 'Outra', trackIds: ['m'] },
+    ]
+  }
+
+  function track(id: string, playCount = 0): Track {
+    const [base] = sampleTracks()
+    return { ...base, id, playCount, lastPlayedAt: playCount ? 1 : null, title: id, url: `https://www.youtube.com/watch?v=${id}`, thumbnail: '' }
+  }
+
+  it('sem histórico mostra Audiofilia, Aline e a maior seguinte', () => {
+    const tracks = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'].map((id) => track(id, 0))
+    expect(topHomePlaylists(lists(), tracks).map((item) => item.name)).toEqual([
+      'Audiofilia',
+      'Aline',
+      'Top Sertanejo Clássico',
+    ])
+  })
+
+  it('com toques ranqueia pela soma das reproduções da playlist', () => {
+    const tracks = [
+      track('a', 1),
+      track('b', 0),
+      track('c', 0),
+      track('d', 0),
+      track('e', 0),
+      track('f', 10),
+      track('g', 0),
+      track('h', 0),
+      track('i', 4),
+      track('j', 4),
+      track('k', 0),
+      track('l', 0),
+      track('m', 20),
+    ]
+    expect(topHomePlaylists(lists(), tracks).map((item) => item.name)).toEqual(['Outra', 'Aline', 'Top Sertanejo Clássico'])
+  })
+
+  it('migra toques entre o aparelho e o armazenamento local', () => {
+    const store = mem()
+    const fromDisk = [track('a', 2), track('b', 0)]
+    recordPlay('b', 5, 99, store)
+    const first = migratePlays(fromDisk, store)
+    expect(first.tracks.map((item) => [item.id, item.playCount])).toEqual([
+      ['a', 2],
+      ['b', 5],
+    ])
+    expect(first.patched.map((item) => item.id)).toEqual(['b'])
+    const second = migratePlays([track('a', 0), track('b', 0)], store)
+    expect(second.tracks.map((item) => item.playCount)).toEqual([2, 5])
   })
 })

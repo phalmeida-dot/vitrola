@@ -13,6 +13,7 @@ import {
 import { downloadText, parseImport, toCsv, toJson, toUrlList, type LooseTrack } from './lib/import-export'
 import { libraryFilename, shareOrDownload } from './lib/share-file'
 import { CATALOG_REVISION, mergeCatalog, type Catalog } from './lib/catalog'
+import { migratePlays, recordPlay } from './lib/plays'
 import { normalizeThumbnail, parseVideoId, thumbnail, watchUrl } from './lib/ids'
 import { mergePlaylistIds, playlistIdFor, type SpotifyGroup } from './lib/spotify'
 import { fetchOEmbed, fetchPlaylistByApi, fetchPlaylistByInstance } from './lib/youtube'
@@ -105,13 +106,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const merged = builtin
         ? mergeCatalog(migrated, loaded.playlists, builtin, loaded.catalogRevision)
         : { tracks: migrated, playlists: loaded.playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
-      const tracks = merged.tracks
+      const afterPlays = migratePlays(merged.tracks)
+      const tracks = afterPlays.tracks
       const playlists = merged.playlists
-      if (dirty.length || merged.addedTracks || merged.addedPlaylistSongs) {
+      const freshIds = new Set([
+        ...dirty.map((track) => track.id),
+        ...afterPlays.patched.map((track) => track.id),
+        ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => track.id),
+      ])
+      const tracksToSave = tracks.filter((track) => freshIds.has(track.id))
+      if (tracksToSave.length || merged.addedTracks || merged.addedPlaylistSongs) {
         await Promise.all([
-          ...dirty.map((track) => saveTrack(track)),
-          ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => saveTrack(track)),
-          ...playlists.map((playlist) => savePlaylist(playlist)),
+          ...tracksToSave.map((track) => saveTrack(track)),
+          ...(merged.addedTracks || merged.addedPlaylistSongs ? playlists.map((playlist) => savePlaylist(playlist)) : []),
         ])
       }
       if (merged.applied) await saveCatalogRevision(CATALOG_REVISION)
@@ -192,7 +199,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   function notePlay(id: string) {
     const current = tracksRef.current.find((track) => track.id === id)
     if (!current) return
-    putTrack({ ...current, playCount: current.playCount + 1, lastPlayedAt: Date.now(), unavailable: false })
+    const playCount = current.playCount + 1
+    const lastPlayedAt = Date.now()
+    recordPlay(id, playCount, lastPlayedAt)
+    putTrack({ ...current, playCount, lastPlayedAt, unavailable: false })
   }
 
   function putPlaylist(playlist: Playlist) {

@@ -1,4 +1,3 @@
-import { normalize } from './text'
 import { needsReview, type GroupBy, type SortKey, type Track } from '../types'
 
 export type TrackFilters = {
@@ -13,10 +12,43 @@ export type TrackFilters = {
   ids?: Iterable<string>
 }
 
+/** Accent- and case-folded, punctuation turned into spaces (so 1920's and 1920s match). */
+export function searchKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/['\u2018\u2019`´]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function queryTokens(query: string): string[] {
+  return searchKey(query).split(' ').filter(Boolean)
+}
+
+/** Short tokens (a, on, me) must be whole words; longer ones may be a partial word, any order. */
+function tokenHits(hay: string, token: string): boolean {
+  if (token.length >= 3) return hay.includes(token)
+  return hay.split(' ').some((word) => word === token)
+}
+
+/** Every query word must appear, in any order, in the joined fields. */
+export function matchesQuery(query: string, ...parts: Array<string | null | undefined>): boolean {
+  const tokens = queryTokens(query)
+  if (!tokens.length) return true
+  const hay = searchKey(parts.filter((part): part is string => Boolean(part)).join(' '))
+  return tokens.every((token) => tokenHits(hay, token))
+}
+
+export function filterPlaylists<T extends { name: string }>(playlists: T[], query: string): T[] {
+  if (!queryTokens(query).length) return playlists
+  return playlists.filter((playlist) => matchesQuery(query, playlist.name))
+}
+
 export function filterTracks(tracks: Track[], filters: TrackFilters): Track[] {
-  const tokens = normalize(filters.query || '')
-    .split(/\s+/)
-    .filter(Boolean)
+  const tokens = queryTokens(filters.query || '')
   const only = filters.ids ? new Set(filters.ids) : null
   return tracks.filter((track) => {
     if (filters.favorite && !track.favorite) return false
@@ -29,12 +61,16 @@ export function filterTracks(tracks: Track[], filters: TrackFilters): Track[] {
     if (filters.album && track.album !== filters.album) return false
     if (filters.tag && !track.tags.includes(filters.tag)) return false
     if (!tokens.length) return true
-    const hay = normalize(
-      [track.title, track.artist, track.album, track.genre, track.tags.join(' '), track.youtubeTitle, track.youtubeChannel].join(
-        ' \u0000 ',
-      ),
+    return matchesQuery(
+      filters.query || '',
+      track.title,
+      track.artist,
+      track.album,
+      track.genre,
+      track.tags.join(' '),
+      track.youtubeTitle,
+      track.youtubeChannel,
     )
-    return tokens.every((token) => hay.includes(token))
   })
 }
 

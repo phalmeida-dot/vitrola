@@ -8,7 +8,8 @@ import { pushHistory, readHistory } from './lib/history'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
-import { filterTracks, groupTracks, sortTracks, uniqueValues } from './lib/search'
+import { filterPlaylists, filterTracks, groupTracks, queryTokens, sortTracks, uniqueValues } from './lib/search'
+import { topHomePlaylists } from './lib/plays'
 import { playlistPaint } from './lib/palette'
 import { sortPlaylists } from './lib/spotify'
 import { formatTime, greeting } from './lib/time'
@@ -42,7 +43,7 @@ export function Home() {
     .map((id) => tracks.find((track) => track.id === id))
     .filter((track): track is Track => Boolean(track))
     .sort((a, b) => Number(a.confidence !== 'baixa') - Number(b.confidence !== 'baixa') || a.title.localeCompare(b.title, 'pt-BR'))
-  const ordered = sortPlaylists(playlists)
+  const featured = topHomePlaylists(playlists, tracks, 3)
   const favorites = tracks.filter((track) => track.favorite).slice(0, 12)
   const recent = [...tracks].filter((track) => track.lastPlayedAt).sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)).slice(0, 8)
   if (!tracks.length) {
@@ -76,22 +77,37 @@ export function Home() {
         <button type="button" className="btn-ghost" data-action="import" onClick={() => nav.openImport()}>Importar</button>
         <button type="button" className="btn-ghost" data-action="export" onClick={() => void downloadLibrary()}>Baixar minha biblioteca</button>
       </div>
-      <div className="playlist-grid">
-        {ordered.map((playlist) => {
-          const list = orderedTracks(playlist.trackIds, tracks)
-          const pending = reviewIds(tracks, playlist.trackIds).length
-          const paint = playlistPaint(playlist.name)
-          return (
-            <button key={playlist.id} type="button" className="playlist-card" style={paintStyle(paint)} onClick={() => nav.openPlaylist(playlist.id)}>
-              <Mosaic tracks={list} />
-              <span>
-                <strong>{playlist.name}</strong>
-                <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
-              </span>
+      <section>
+        <div className="section-head">
+          <h2>Playlists</h2>
+          {playlists.length > 3 && (
+            <button type="button" data-action="all-playlists" onClick={() => nav.goTab('playlists')}>
+              Ver todas as playlists
             </button>
-          )
-        })}
-      </div>
+          )}
+        </div>
+        <div className="playlist-grid">
+          {featured.map((playlist) => {
+            const list = orderedTracks(playlist.trackIds, tracks)
+            const pending = reviewIds(tracks, playlist.trackIds).length
+            const paint = playlistPaint(playlist.name)
+            return (
+              <button key={playlist.id} type="button" className="playlist-card" style={paintStyle(paint)} onClick={() => nav.openPlaylist(playlist.id)}>
+                <Mosaic tracks={list} />
+                <span>
+                  <strong>{playlist.name}</strong>
+                  <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        {playlists.length > 3 && (
+          <button type="button" className="btn-ghost btn-block see-all-playlists" data-action="all-playlists" onClick={() => nav.goTab('playlists')}>
+            Ver todas as playlists
+          </button>
+        )}
+      </section>
       {review.length > 0 && (
         <section>
           <div className="section-head">
@@ -366,31 +382,75 @@ function dragQueue(
   window.addEventListener('pointerup', up)
 }
 
+function useLiveQuery(value: string, delay = 120): string {
+  const [live, setLive] = useState(value)
+  useEffect(() => {
+    if (!value.trim()) {
+      setLive('')
+      return
+    }
+    const timer = window.setTimeout(() => setLive(value), delay)
+    return () => window.clearTimeout(timer)
+  }, [value, delay])
+  return live
+}
+
 export function Playlists() {
   const { playlists, tracks, createPlaylist } = useLibrary()
   const nav = useNav()
   const [name, setName] = useState('')
+  const [query, setQuery] = useState('')
+  const liveQuery = useLiveQuery(query)
+  const visible = useMemo(
+    () => filterPlaylists(sortPlaylists(playlists), liveQuery),
+    [playlists, liveQuery],
+  )
+  const searching = queryTokens(liveQuery).length > 0
   return (
     <div className="page">
       <h1>Playlists</h1>
+      <div className="playlist-search">
+        <input
+          className="field"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Buscar playlists"
+          aria-label="Buscar playlists"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        {query ? (
+          <button type="button" className="search-clear" aria-label="Limpar busca" onClick={() => setQuery('')}>
+            ×
+          </button>
+        ) : null}
+      </div>
       <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const id = createPlaylist(name); if (id) { setName(''); nav.openPlaylist(id) } }}>
         <input className="field" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nova playlist" aria-label="Nome da playlist" />
         <button type="submit" className="btn-primary" disabled={!name.trim()}>Criar</button>
       </form>
-      <div className="stack">
-        {sortPlaylists(playlists).map((playlist) => (
-          <button key={playlist.id} type="button" className="group-row" style={paintStyle(playlistPaint(playlist.name))} onClick={() => nav.openPlaylist(playlist.id)}>
-            <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
-            <span>
-              <strong>{playlist.name}</strong>
-              <em>{playlist.trackIds.length} faixas · {reviewIds(tracks, playlist.trackIds).length} para rever</em>
-            </span>
-          </button>
-        ))}
+      {searching && visible.length === 0 && (
+        <p className="empty" role="status">Nenhuma playlist com “{liveQuery.trim()}”.</p>
+      )}
+      <div className="stack" data-playlist-results={visible.length}>
+        {visible.map((playlist) => {
+          const pending = reviewIds(tracks, playlist.trackIds).length
+          return (
+            <button key={playlist.id} type="button" className="group-row" style={paintStyle(playlistPaint(playlist.name))} onClick={() => nav.openPlaylist(playlist.id)}>
+              <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
+              <span>
+                <strong>{playlist.name}</strong>
+                <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
+              </span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
 }
+
 
 export function PlaylistView({ id }: { id: string }) {
   const { playlists, tracks, renamePlaylist, deletePlaylist } = useLibrary()
