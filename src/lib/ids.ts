@@ -9,8 +9,37 @@ export function watchUrl(id: string): string {
   return `https://www.youtube.com/watch?v=${id}`
 }
 
+const THUMB_HOST = 'https://i.ytimg.com/vi/'
+const THUMB_FILES = ['hqdefault.jpg', 'mqdefault.jpg', 'sddefault.jpg', 'default.jpg'] as const
+
 export function thumbnail(id: string, size: 'mq' | 'hq' = 'hq'): string {
-  return `https://i.ytimg.com/vi/${id}/${size === 'mq' ? 'mqdefault.jpg' : 'hqdefault.jpg'}`
+  return `${THUMB_HOST}${id}/${size === 'mq' ? 'mqdefault.jpg' : 'hqdefault.jpg'}`
+}
+
+/** hq → mq → sd → default, plus a usable URL already stored in an old file. */
+export function coverCandidates(id: string, given?: string | null): string[] {
+  const derived = THUMB_FILES.map((file) => `${THUMB_HOST}${id}/${file}`)
+  const out: string[] = []
+  const trimmed = given?.trim() ?? ''
+  if (trimmed && isUsableCover(trimmed, id) && !derived.includes(trimmed)) out.push(trimmed)
+  out.push(...derived)
+  return out
+}
+
+export function isUsableCover(url: string, id?: string): boolean {
+  if (!url || url.startsWith('blob:') || url.startsWith('data:')) return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+    if (id && /ytimg\.com$/i.test(parsed.hostname) && !parsed.pathname.includes(`/${id}/`)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function normalizeThumbnail(id: string, given?: string | null): string {
+  return coverCandidates(id, given)[0] ?? thumbnail(id)
 }
 
 export function parseVideoId(input: string): string | null {

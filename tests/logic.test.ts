@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { accentFromId, accentFromPixels, inkFor } from '../src/lib/color'
 import { parseImport, toCsv, toJson, toUrlList } from '../src/lib/import-export'
-import { parsePlaylistId, parseVideoId } from '../src/lib/ids'
+import { coverCandidates, normalizeThumbnail, parsePlaylistId, parseVideoId, thumbnail } from '../src/lib/ids'
 import { pickAudio, pickTracksFromPlaylistPayload } from '../src/lib/payload'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../src/lib/queue'
 import { filterTracks, sortTracks } from '../src/lib/search'
@@ -16,6 +16,7 @@ import { instanceOrder, resolveAudio, streamExpiry } from '../src/lib/streams'
 import { formatTime, greeting } from '../src/lib/time'
 import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
+import { mergeCatalog, trackFromCatalog } from '../src/lib/catalog'
 import type { Track } from '../src/types'
 
 describe('links do YouTube', () => {
@@ -387,5 +388,71 @@ describe('amostra', () => {
     const genres = new Set(tracks.map((track: Track) => track.genre))
     expect(genres.has('New wave')).toBe(true)
     expect(genres.has('Rock')).toBe(true)
+  })
+})
+
+describe('capas após salvar e reabrir', () => {
+  it('deriva a capa do id quando o arquivo não tem o campo', () => {
+    expect(normalizeThumbnail('djV11Xbc914')).toBe(thumbnail('djV11Xbc914'))
+    expect(normalizeThumbnail('djV11Xbc914', '')).toBe(thumbnail('djV11Xbc914'))
+    expect(normalizeThumbnail('djV11Xbc914', 'blob:https://vitrola/1')).toBe(thumbnail('djV11Xbc914'))
+    const urls = coverCandidates('djV11Xbc914')
+    expect(urls[0]).toBe('https://i.ytimg.com/vi/djV11Xbc914/hqdefault.jpg')
+    expect(urls).toContain('https://i.ytimg.com/vi/djV11Xbc914/mqdefault.jpg')
+    expect(urls).toContain('https://i.ytimg.com/vi/djV11Xbc914/default.jpg')
+  })
+
+  it('reimporta backup antigo, youtubeId e JSON vazio ou quebrado', () => {
+    const oldFile = parseImport(JSON.stringify({
+      app: 'vitrola',
+      tracks: [{ id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha' }],
+      playlists: [],
+    }))
+    expect(oldFile.kind).toBe('bundle')
+    if (oldFile.kind === 'bundle') {
+      expect(oldFile.tracks[0]?.thumbnail).toBe('https://i.ytimg.com/vi/djV11Xbc914/hqdefault.jpg')
+    }
+    const catalog = parseImport(JSON.stringify([{ youtubeId: 'n3nPiBai66M', title: 'Africa', artist: 'Toto' }]))
+    expect(catalog.kind).toBe('spotify')
+    if (catalog.kind === 'spotify') {
+      expect(catalog.tracks[0]?.id).toBe('n3nPiBai66M')
+      expect(catalog.tracks[0]?.thumbnail).toBe('https://i.ytimg.com/vi/n3nPiBai66M/hqdefault.jpg')
+    }
+    const exported = JSON.parse(toJson(sampleTracks().slice(0, 1), []))
+    expect(exported.version).toBe(2)
+    expect(exported.tracks[0].thumbnail).toBe('https://i.ytimg.com/vi/djV11Xbc914/hqdefault.jpg')
+    const again = parseImport(JSON.stringify({
+      app: 'vitrola',
+      tracks: [{ id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha', thumbnail: '' }],
+    }))
+    if (again.kind === 'bundle') expect(again.tracks[0]?.thumbnail).toContain('hqdefault')
+    expect(parseImport('{').kind).toBe('empty')
+    expect(parseImport('isso não é uma lista de músicas').kind).toBe('empty')
+    expect(parseImport('{"tracks":[null,{}]}').kind).toBe('empty')
+  })
+})
+
+
+describe('catálogo embutido', () => {
+  it('entra no aparelho vazio e não sobrescreve faixa já salva', () => {
+    const catalog = {
+      revision: 2,
+      tracks: [
+        { id: 'djV11Xbc914', title: 'Take On Me', artist: 'a-ha' },
+        { id: 'n3nPiBai66M', title: 'Africa', artist: 'Toto' },
+      ],
+      playlists: [{ name: 'Casa', trackIds: ['djV11Xbc914', 'n3nPiBai66M'] }],
+    }
+    const empty = mergeCatalog([], [], catalog, 0)
+    expect(empty.addedTracks).toBe(2)
+    expect(empty.playlists[0]?.trackIds).toEqual(['djV11Xbc914', 'n3nPiBai66M'])
+    expect(empty.tracks[0]?.thumbnail).toBe('https://i.ytimg.com/vi/djV11Xbc914/hqdefault.jpg')
+    const existing = [trackFromCatalog({ id: 'djV11Xbc914', title: 'Título que eu editei', artist: 'a-ha' }, 1)]
+    const again = mergeCatalog(existing, [], catalog, 0)
+    expect(again.addedTracks).toBe(1)
+    expect(again.tracks.find((track) => track.id === 'djV11Xbc914')?.title).toBe('Título que eu editei')
+    const skip = mergeCatalog(again.tracks, again.playlists, catalog, 2)
+    expect(skip.applied).toBe(false)
+    expect(skip.addedTracks).toBe(0)
   })
 })

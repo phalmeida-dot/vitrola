@@ -141,6 +141,16 @@ select { background: transparent; border: 0; font-size: 16px; }
 .stack { display: grid; }
 .group-row { display: flex; gap: 12px; align-items: center; padding: 10px; width: 100%; }
 .group-row img, .cover-card img, .track-art img, .mini img { width: 100%; height: 100%; object-fit: cover; }
+.cover-ph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255,255,255,0.18), transparent 42%),
+    conic-gradient(from 210deg, #2a2220, #5a3a32, #c45b4a, #2a2220);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06);
+}
+
 .group-row img { width: 56px; height: 56px; border-radius: 12px; background: var(--bg-elev-2); }
 .h-row { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
 .cover-card { width: 148px; flex: none; scroll-snap-align: start; padding: 8px; }

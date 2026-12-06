@@ -6,7 +6,21 @@ import { registerSW } from 'virtual:pwa-register'
 import { App } from './app'
 import './styles/global.css'
 
-registerSW({ immediate: true })
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    void updateSW(true)
+  },
+})
+
+if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+  let reloaded = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded) return
+    reloaded = true
+    location.reload()
+  })
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

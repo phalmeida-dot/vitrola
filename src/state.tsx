@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import {
   clearLibrary,
   loadLibrary,
+  saveCatalogRevision,
   removePlaylistRow,
   removeTrackRow,
   savePlayer,
@@ -11,7 +12,8 @@ import {
 } from './lib/db'
 import { downloadText, parseImport, toCsv, toJson, toUrlList, type LooseTrack } from './lib/import-export'
 import { libraryFilename, shareOrDownload } from './lib/share-file'
-import { parseVideoId, thumbnail, watchUrl } from './lib/ids'
+import { CATALOG_REVISION, mergeCatalog, type Catalog } from './lib/catalog'
+import { normalizeThumbnail, parseVideoId, thumbnail, watchUrl } from './lib/ids'
 import { mergePlaylistIds, playlistIdFor, type SpotifyGroup } from './lib/spotify'
 import { fetchOEmbed, fetchPlaylistByApi, fetchPlaylistByInstance } from './lib/youtube'
 import { engine, type PlayerPersist } from './player/engine'
@@ -62,6 +64,19 @@ type LibraryValue = {
 
 const LibraryContext = createContext<LibraryValue | null>(null)
 
+
+async function loadBuiltinCatalog(): Promise<Catalog | null> {
+  try {
+    const response = await fetch(new URL('catalog.json', document.baseURI))
+    if (!response.ok) return null
+    const data = (await response.json()) as Catalog
+    if (!data || !Array.isArray(data.tracks) || !Array.isArray(data.playlists)) return null
+    return data
+  } catch {
+    return null
+  }
+}
+
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [persisted, setPersisted] = useState(true)
@@ -81,11 +96,30 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void (async () => {
       const loaded = await loadLibrary()
       if (gone) return
-      tracksRef.current = loaded.tracks
-      playlistsRef.current = loaded.playlists
+      const migrated = loaded.tracks.map((track) => {
+        const thumbnailUrl = normalizeThumbnail(track.id, track.thumbnail)
+        return thumbnailUrl === track.thumbnail ? track : { ...track, thumbnail: thumbnailUrl }
+      })
+      const dirty = migrated.filter((track, index) => track !== loaded.tracks[index])
+      const builtin = await loadBuiltinCatalog()
+      const merged = builtin
+        ? mergeCatalog(migrated, loaded.playlists, builtin, loaded.catalogRevision)
+        : { tracks: migrated, playlists: loaded.playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
+      const tracks = merged.tracks
+      const playlists = merged.playlists
+      if (dirty.length || merged.addedTracks || merged.addedPlaylistSongs) {
+        void Promise.all([
+          ...dirty.map((track) => saveTrack(track)),
+          ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => saveTrack(track)),
+          ...playlists.map((playlist) => savePlaylist(playlist)),
+        ])
+      }
+      if (merged.applied) void saveCatalogRevision(CATALOG_REVISION)
+      tracksRef.current = tracks
+      playlistsRef.current = playlists
       settingsRef.current = loaded.settings
-      setTracks(loaded.tracks)
-      setPlaylists(loaded.playlists)
+      setTracks(tracks)
+      setPlaylists(playlists)
       setSettings(loaded.settings)
       setPersisted(loaded.persisted)
       const params = new URLSearchParams(location.search)
@@ -176,7 +210,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void saveSettings(next)
   }
 
-  async function addRemote(items: { id: string; title?: string; artist?: string; album?: string; genre?: string; tags?: string[]; favorite?: boolean }[], enrich: boolean): Promise<ImportResult> {
+  async function addRemote(items: { id: string; title?: string; artist?: string; album?: string; genre?: string; tags?: string[]; favorite?: boolean; thumbnail?: string }[], enrich: boolean): Promise<ImportResult> {
     const result: ImportResult = { added: 0, duplicate: 0, unavailable: 0, pending: 0 }
     const queue = items.filter((item) => item.id)
     let cursor = 0
@@ -190,7 +224,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             continue
           }
           result.added += 1
-          putTrack(makeTrack(item.id, { title: item.title, artist: item.artist, album: item.album, genre: item.genre, tags: item.tags, favorite: item.favorite, needsMeta: !item.title }))
+          putTrack(makeTrack(item.id, { title: item.title, artist: item.artist, album: item.album, genre: item.genre, tags: item.tags, favorite: item.favorite, thumbnail: item.thumbnail || thumbnail(item.id), needsMeta: !item.title }))
           continue
         }
         const meta = await fetchOEmbed(item.id)
@@ -591,6 +625,7 @@ function looseToInput(track: LooseTrack) {
     genre: track.genre,
     tags: track.tags,
     favorite: track.favorite,
+    thumbnail: track.thumbnail,
   }
 }
 
@@ -606,7 +641,7 @@ function makeTrack(
     album: extra.album?.trim() || '',
     genre: extra.genre?.trim() || '',
     tags: extra.tags ?? [],
-    thumbnail: extra.thumbnail || thumbnail(id),
+    thumbnail: normalizeThumbnail(id, extra.thumbnail),
     durationSec: extra.durationSec ?? null,
     favorite: Boolean(extra.favorite),
     playCount: 0,

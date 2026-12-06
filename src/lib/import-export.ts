@@ -1,4 +1,4 @@
-import { isPlaylistUrl, isVideoId, parsePlaylistId, parseVideoId, watchUrl } from './ids'
+import { isPlaylistUrl, isVideoId, normalizeThumbnail, parsePlaylistId, parseVideoId, watchUrl } from './ids'
 import { readSpotifyDump, type SpotifyLibrary } from './spotify'
 import type { Playlist, Track } from '../types'
 
@@ -10,6 +10,7 @@ export type LooseTrack = {
   album?: string
   genre?: string
   tags?: string[]
+  thumbnail?: string
   favorite?: boolean
   durationSec?: number | null
 }
@@ -45,12 +46,17 @@ export function parseImport(text: string): ImportPlan {
 }
 
 export function toJson(tracks: Track[], playlists: Playlist[]): string {
+  const packed = tracks.map((track) => ({
+    ...track,
+    url: track.url || watchUrl(track.id),
+    thumbnail: normalizeThumbnail(track.id, track.thumbnail),
+  }))
   return JSON.stringify(
     {
       app: 'vitrola',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
-      tracks,
+      tracks: packed,
       playlists,
     },
     null,
@@ -149,6 +155,7 @@ function parseCsv(text: string): ImportPlan {
       album: cell(cells, index('album')),
       genre: cell(cells, index('genre')),
       tags: tags ? tags.split(/[|;]/).map((tag) => tag.trim()).filter(Boolean) : [],
+      thumbnail: normalizeThumbnail(id, cell(cells, index('thumbnail')) || cell(cells, index('cover'))),
       favorite: favorite === 'sim' || favorite === '1' || favorite === 'true' || favorite === 'yes',
     })
   }
@@ -179,19 +186,27 @@ function parseJson(data: unknown): ImportPlan {
 function asTrack(value: unknown): LooseTrack | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Record<string, unknown>
-  const url = typeof record.url === 'string' ? record.url : ''
-  const rawId = typeof record.id === 'string' ? record.id : ''
+  const url =
+    (typeof record.url === 'string' && record.url) ||
+    (typeof record.youtubeUrl === 'string' && record.youtubeUrl) ||
+    ''
+  const rawId =
+    (typeof record.id === 'string' && record.id) ||
+    (typeof record.youtubeId === 'string' && record.youtubeId) ||
+    ''
   const id = (isVideoId(rawId) ? rawId : null) || parseVideoId(url) || parseVideoId(rawId)
   if (!id) return null
   const tags = Array.isArray(record.tags) ? record.tags.filter((tag): tag is string => typeof tag === 'string') : []
+  const rawThumb = typeof record.thumbnail === 'string' ? record.thumbnail : typeof record.cover === 'string' ? record.cover : ''
   return {
     id,
     url: url || watchUrl(id),
-    title: typeof record.title === 'string' ? record.title : '',
-    artist: typeof record.artist === 'string' ? record.artist : '',
+    title: typeof record.title === 'string' ? record.title : typeof record.youtubeTitulo === 'string' ? record.youtubeTitulo : '',
+    artist: typeof record.artist === 'string' ? record.artist : typeof record.youtubeCanal === 'string' ? record.youtubeCanal : '',
     album: typeof record.album === 'string' ? record.album : '',
     genre: typeof record.genre === 'string' ? record.genre : '',
     tags,
+    thumbnail: normalizeThumbnail(id, rawThumb),
     favorite: Boolean(record.favorite),
     durationSec: typeof record.durationSec === 'number' ? record.durationSec : null,
   }

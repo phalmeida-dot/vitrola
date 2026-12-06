@@ -55,19 +55,19 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'vitrola-v4',
+          cacheId: 'vitrola-v5',
           clientsClaim: true,
           skipWaiting: true,
           cleanupOutdatedCaches: true,
           navigateFallback: `${base}index.html`,
-          globPatterns: ['**/*.{js,css,html,svg,woff2,png,webmanifest,ico}'],
+          globPatterns: ['**/*.{js,css,html,svg,woff2,png,webmanifest,ico,json}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/i\.ytimg\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'capas-vitrola',
-                expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 120 },
+                expiration: { maxEntries: 20000, maxAgeSeconds: 60 * 60 * 24 * 120 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },

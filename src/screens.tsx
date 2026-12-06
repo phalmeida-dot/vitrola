@@ -18,6 +18,7 @@ import { Icon } from './ui/icons'
 import { useNav } from './ui/nav'
 import { orderedTracks, TrackRow } from './ui/track'
 import { VirtualRows } from './ui/virtual'
+import { Cover } from './ui/cover'
 
 const APP_URL = 'https://phalmeida-dot.github.io/vitrola/'
 
@@ -208,7 +209,7 @@ export function Music() {
         <div className="stack">
           {groups.map((item) => (
             <button key={item.name} type="button" className="group-row" onClick={() => nav.openCollection(group, item.name)}>
-              <img src={item.cover} alt="" crossOrigin="anonymous" />
+              <Cover id={item.ids[0] ?? ""} src={item.cover} />
               <span><strong>{item.name}</strong><em>{item.count} {item.count === 1 ? 'faixa' : 'faixas'}</em></span>
             </button>
           ))}
@@ -276,7 +277,7 @@ export function QueuePage() {
       </header>
       {current ? (
         <article className="now-card">
-          <img src={current.thumbnail} alt="" />
+          <Cover id={current.id} src={current.thumbnail} />
           <div>
             <span>Agora</span>
             <strong>{current.title}</strong>
@@ -308,7 +309,7 @@ export function QueuePage() {
                 <Icon name="grip" />
               </button>
               <button type="button" className="q-track" onClick={() => engine.playAt(at)}>
-                <img src={track.thumbnail} alt="" />
+                <Cover id={track.id} src={track.thumbnail} />
                 <span>
                   <strong>{track.title}</strong>
                   <em>{track.artist}</em>
@@ -917,7 +918,7 @@ function Mosaic({ tracks }: { tracks: Track[] }) {
   return (
     <span className="mosaic" aria-hidden="true">
       {cells.map((track, index) => (
-        <img key={`${track.id}-${index}`} src={track.thumbnail} alt="" crossOrigin="anonymous" />
+        <Cover key={`${track.id}-${index}`} id={track.id} src={track.thumbnail} />
       ))}
     </span>
   )
@@ -928,9 +929,18 @@ function paintStyle(paint: { a: string; b: string }): CSSProperties {
 }
 
 function CoverCard({ track }: { track: Track }) {
+  const nav = useNav()
+  const current = usePlayerField('trackId')
+  const status = usePlayerField('status')
   return (
-    <button type="button" className="cover-card" onClick={() => engine.playIds([track.id], 0)}>
-      <img src={track.thumbnail} alt="" crossOrigin="anonymous" />
+    <button type="button" className="cover-card" onClick={() => {
+      if (current === track.id && status !== 'idle') {
+        nav.openNow()
+        return
+      }
+      engine.playIds([track.id], 0)
+    }}>
+      <Cover id={track.id} src={track.thumbnail} />
       <strong>{track.title}</strong>
       <em>{track.artist}</em>
     </button>

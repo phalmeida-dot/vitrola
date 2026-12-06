@@ -21,7 +21,7 @@ export type PlayerPersist = {
   } | null
 }
 
-type KvValue = Settings | PlayerPersist | boolean
+type KvValue = Settings | PlayerPersist | boolean | number
 
 interface VitrolaSchema extends DBSchema {
   tracks: { key: string; value: Track }
@@ -34,6 +34,7 @@ export type LibrarySnapshot = {
   playlists: Playlist[]
   settings: Settings
   player: PlayerPersist | null
+  catalogRevision: number
   persisted: boolean
 }
 
@@ -67,17 +68,19 @@ export async function loadLibrary(): Promise<LibrarySnapshot> {
   await store()
   if (memory) return snapshotFromMemory()
   const db = database!
-  const [tracks, playlists, settings, player] = await Promise.all([
+  const [tracks, playlists, settings, player, catalogRevision] = await Promise.all([
     db.getAll('tracks'),
     db.getAll('playlists'),
     db.get('kv', 'settings'),
     db.get('kv', 'player'),
+    db.get('kv', 'catalogRevision'),
   ])
   return {
     tracks,
     playlists,
     settings: isSettings(settings) ? normalizeSettings(settings) : DEFAULT_SETTINGS,
     player: isPlayer(player) ? player : null,
+    catalogRevision: typeof catalogRevision === 'number' ? catalogRevision : 0,
     persisted,
   }
 }
@@ -118,6 +121,15 @@ export async function removePlaylistRow(id: string): Promise<void> {
   await database!.delete('playlists', id)
 }
 
+export async function saveCatalogRevision(revision: number): Promise<void> {
+  await store()
+  if (memory) {
+    memory.kv.set('catalogRevision', revision)
+    return
+  }
+  await database!.put('kv', revision, 'catalogRevision')
+}
+
 export async function saveSettings(settings: Settings): Promise<void> {
   await store()
   if (memory) {
@@ -155,6 +167,7 @@ export async function clearLibrary(): Promise<void> {
 }
 
 function snapshotFromMemory(): LibrarySnapshot {
+  const revision = memory!.kv.get('catalogRevision')
   return {
     tracks: [...memory!.tracks.values()],
     playlists: [...memory!.playlists.values()],
@@ -162,6 +175,7 @@ function snapshotFromMemory(): LibrarySnapshot {
       ? normalizeSettings(memory!.kv.get('settings') as Settings)
       : DEFAULT_SETTINGS,
     player: isPlayer(memory!.kv.get('player')) ? (memory!.kv.get('player') as PlayerPersist) : null,
+    catalogRevision: typeof revision === 'number' ? revision : 0,
     persisted,
   }
 }

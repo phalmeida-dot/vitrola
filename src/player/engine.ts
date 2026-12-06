@@ -823,6 +823,7 @@ class PlayerEngine {
 
   playAt(index: number) {
     if (index < 0 || index >= this.queue.length) return
+    if (index === this.index && this.trackId === this.queue[index] && this.status !== 'idle') return
     this.index = index
     this.startCurrent(0)
   }

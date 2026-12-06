@@ -4,6 +4,7 @@ import { engine } from '../player/engine'
 import { usePlayerField } from '../player/use-player'
 import { useLibrary } from '../state'
 import { needsReview, type Track } from '../types'
+import { Cover } from './cover'
 import { Icon } from './icons'
 import { useNav } from './nav'
 
@@ -44,7 +45,7 @@ export function TrackRow({
       >
         {index != null && <span className="track-index">{index}</span>}
         <span className="track-art">
-          <img src={track.thumbnail} alt="" crossOrigin="anonymous" onError={(event) => (event.currentTarget.hidden = true)} />
+          <Cover id={track.id} src={track.thumbnail} />
           {active && <Bars playing={status === 'playing'} />}
         </span>
         <span className="track-copy">

@@ -9,6 +9,7 @@ import { needsReview, qualityName, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
 import { pushToast } from '../ui/bus'
+import { Cover } from '../ui/cover'
 import { engine, PLAYBACK_SPEEDS } from './engine'
 import { usePlayerField } from './use-player'
 
@@ -119,7 +120,7 @@ export function MiniPlayer() {
       )}
       <div className="mini-inner">
         <button type="button" className="mini-open" onClick={() => nav.openNow()} aria-label={`Abrir ${track.title}`}>
-          <img src={track.thumbnail} alt="" crossOrigin="anonymous" />
+          <Cover id={track.id} src={track.thumbnail} />
           <span>
             <strong>{track.title}</strong>
             <em>{track.artist}</em>
@@ -208,7 +209,7 @@ export function NowPlaying() {
       </header>
       <div className={track ? `art-window ${videoOpen ? 'show-video' : ''}` : 'art-anchor'} ref={bindArt} data-drag-sheet>
         {track && !videoOpen && (
-          <img className="cover" src={track.thumbnail} alt="" crossOrigin="anonymous" onError={(event) => (event.currentTarget.hidden = true)} />
+          <Cover className="cover" id={track.id} src={track.thumbnail} />
         )}
       </div>
       {track ? (
@@ -349,7 +350,7 @@ function IdleDeck() {
     <div className="idle">
       <div className="idle-mosaic" aria-hidden="true">
         {picks.slice(0, 4).map((track, index) => (
-          <img key={`${track.id}-${index}`} src={track.thumbnail} alt="" crossOrigin="anonymous" />
+          <Cover key={`${track.id}-${index}`} id={track.id} src={track.thumbnail} />
         ))}
       </div>
       <h2>Pronto para tocar</h2>
@@ -363,7 +364,7 @@ function IdleDeck() {
         <div className="idle-list">
           {review.map((track) => (
             <button key={track.id} type="button" onClick={() => engine.playIds([track.id], 0)}>
-              <img src={track.thumbnail} alt="" crossOrigin="anonymous" />
+              <Cover id={track.id} src={track.thumbnail} />
               <span><strong>{track.title}</strong><em>{track.artist}</em></span>
             </button>
           ))}
