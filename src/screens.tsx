@@ -8,18 +8,33 @@ import { pushHistory, readHistory } from './lib/history'
 import { engine } from './player/engine'
 import { QueueSheet } from './player/widgets'
 import { usePlayerField } from './player/use-player'
-import { filterPlaylists, filterTracks, groupTracks, queryTokens, sortTracks, uniqueValues } from './lib/search'
+import { filterPlaylists, filterTracks, groupTracks, queryTokens, sortTracks, trackIdsInNamedPlaylists } from './lib/search'
 import { topHomePlaylists } from './lib/plays'
 import { playlistPaint } from './lib/palette'
 import { sortPlaylists } from './lib/spotify'
 import { formatTime, greeting } from './lib/time'
 import { summary, useLibrary } from './state'
-import { reviewIds, type GroupBy, type SortKey, type Track } from './types'
+import { type GroupBy, type SortKey, type Track } from './types'
 import { Icon } from './ui/icons'
 import { useNav } from './ui/nav'
 import { orderedTracks, TrackRow } from './ui/track'
 import { VirtualRows } from './ui/virtual'
 import { Cover } from './ui/cover'
+
+
+function PlaylistHints({ playlists, onOpen }: { playlists: Array<{ id: string; name: string; trackIds: string[] }>; onOpen: (id: string) => void }) {
+  if (!playlists.length) return null
+  return (
+    <div className="playlist-hints">
+      {playlists.slice(0, 5).map((playlist) => (
+        <button key={playlist.id} type="button" className="playlist-hint" onClick={() => onOpen(playlist.id)}>
+          <strong>Playlist: {playlist.name}</strong>
+          <em>{playlist.trackIds.length} {playlist.trackIds.length === 1 ? 'faixa' : 'faixas'}</em>
+        </button>
+      ))}
+    </div>
+  )
+}
 
 const APP_URL = 'https://phalmeida-dot.github.io/vitrola/'
 
@@ -39,10 +54,6 @@ async function shareApp() {
 export function Home() {
   const { tracks, playlists, downloadLibrary } = useLibrary()
   const nav = useNav()
-  const review = reviewIds(tracks)
-    .map((id) => tracks.find((track) => track.id === id))
-    .filter((track): track is Track => Boolean(track))
-    .sort((a, b) => Number(a.confidence !== 'baixa') - Number(b.confidence !== 'baixa') || a.title.localeCompare(b.title, 'pt-BR'))
   const featured = topHomePlaylists(playlists, tracks, 3)
   const favorites = tracks.filter((track) => track.favorite).slice(0, 12)
   const recent = [...tracks].filter((track) => track.lastPlayedAt).sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)).slice(0, 8)
@@ -89,14 +100,13 @@ export function Home() {
         <div className="playlist-grid">
           {featured.map((playlist) => {
             const list = orderedTracks(playlist.trackIds, tracks)
-            const pending = reviewIds(tracks, playlist.trackIds).length
             const paint = playlistPaint(playlist.name)
             return (
               <button key={playlist.id} type="button" className="playlist-card" style={paintStyle(paint)} onClick={() => nav.openPlaylist(playlist.id)}>
                 <Mosaic tracks={list} />
                 <span>
                   <strong>{playlist.name}</strong>
-                  <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
+                  <em>{playlist.trackIds.length} faixas</em>
                 </span>
               </button>
             )
@@ -108,18 +118,7 @@ export function Home() {
           </button>
         )}
       </section>
-      {review.length > 0 && (
-        <section>
-          <div className="section-head">
-            <h2>Para rever</h2>
-            <button type="button" onClick={() => nav.showReview()}>Ver as {review.length}</button>
-          </div>
-          <p className="hint">Confiança média ou baixa. Toque na etiqueta para usar a alternativa.</p>
-          <div className="stack">
-            {review.slice(0, 6).map((track) => <TrackRow key={track.id} track={track} />)}
-          </div>
-        </section>
-      )}
+
       {recent.length > 0 && (
         <section>
           <h2>De novo</h2>
@@ -164,42 +163,34 @@ export function Music() {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('artist')
   const [group, setGroup] = useState<GroupBy>('tracks')
-  const [genre, setGenre] = useState('')
   const favorite = nav.musicFocus.favorite
-  const review = nav.musicFocus.review
   const plays = nav.musicFocus.plays
-  const playlistId = nav.musicFocus.playlistId
-  const source = playlists.find((playlist) => playlist.id === playlistId)
-  const genres = uniqueValues(tracks, 'genre')
+  const playlistHits = useMemo(
+    () => (queryTokens(query).length ? filterPlaylists(playlists, query) : []),
+    [playlists, query],
+  )
+  const alsoIds = useMemo(() => trackIdsInNamedPlaylists(playlists, query), [playlists, query])
   const filtered = useMemo(
     () => sortTracks(filterTracks(tracks, {
       query,
-      genre: genre || undefined,
       favorite,
-      review,
       plays: plays === 'all' ? undefined : plays,
-      ids: source ? source.trackIds : undefined,
+      alsoIds,
     }), plays === 'top' ? 'plays' : sort),
-    [tracks, query, genre, favorite, review, plays, sort, source],
+    [tracks, query, favorite, plays, sort, alsoIds],
   )
   const groups = group === 'tracks' ? [] : groupTracks(filtered, group)
   return (
-    <div className="page">
+    <div className="page music-page">
       <h1>Músicas</h1>
-      <input className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrar por nome, artista, canal…" aria-label="Filtrar músicas" />
-      <div className="chips">
-        <button type="button" className={`chip ${!favorite && !review && plays === 'all' && !playlistId ? 'is-on' : ''}`} onClick={() => nav.showAll()}>Todas</button>
+      <input className="field" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filtrar por nome, artista, playlist…" aria-label="Filtrar músicas" />
+      <div className="chips music-filters" data-music-filters="4">
+        <button type="button" className={`chip ${!favorite && plays === 'all' ? 'is-on' : ''}`} onClick={() => nav.showAll()}>Todas</button>
         <button type="button" className={`chip ${favorite ? 'is-on' : ''}`} onClick={() => nav.showFavorites()}>Favoritas</button>
-        <button type="button" className={`chip ${review ? 'is-on' : ''}`} onClick={() => nav.showReview()}>Para rever</button>
         <button type="button" className={`chip ${plays === 'top' ? 'is-on' : ''}`} onClick={() => nav.showPlays('top')}>Mais tocadas</button>
         <button type="button" className={`chip ${plays === 'never' ? 'is-on' : ''}`} onClick={() => nav.showPlays('never')}>Nunca tocadas</button>
-        {playlists.filter((playlist) => playlist.id !== 'playlist-favoritas').map((playlist) => (
-          <button key={playlist.id} type="button" className={`chip ${playlistId === playlist.id ? 'is-on' : ''}`} onClick={() => nav.showPlaylist(playlistId === playlist.id ? '' : playlist.id)}>{playlist.name}</button>
-        ))}
-        {genres.map((item) => (
-          <button key={item} type="button" className={`chip ${genre === item ? 'is-on' : ''}`} onClick={() => setGenre(genre === item ? '' : item)}>{item}</button>
-        ))}
       </div>
+      <PlaylistHints playlists={playlistHits} onOpen={(id) => nav.openPlaylist(id)} />
       <div className="row-tools">
         <label>
           Ordem
@@ -236,10 +227,19 @@ export function Music() {
 }
 
 export function Search() {
-  const { tracks } = useLibrary()
+  const { tracks, playlists } = useLibrary()
+  const nav = useNav()
   const [query, setQuery] = useState('')
   const [recent, setRecent] = useState<string[]>(() => readRecent())
-  const results = useMemo(() => (query.trim() ? sortTracks(filterTracks(tracks, { query }), 'artist') : []), [tracks, query])
+  const playlistHits = useMemo(
+    () => (queryTokens(query).length ? filterPlaylists(playlists, query) : []),
+    [playlists, query],
+  )
+  const alsoIds = useMemo(() => trackIdsInNamedPlaylists(playlists, query), [playlists, query])
+  const results = useMemo(
+    () => (query.trim() ? sortTracks(filterTracks(tracks, { query, alsoIds }), 'artist') : []),
+    [tracks, query, alsoIds],
+  )
   return (
     <div className="page">
       <h1>Buscar</h1>
@@ -259,7 +259,8 @@ export function Search() {
           {recent.map((item) => <button key={item} type="button" className="chip" onClick={() => setQuery(item)}>{item}</button>)}
         </div>
       )}
-      {query.trim() && results.length === 0 && <p className="empty">Nenhuma faixa com “{query.trim()}”.</p>}
+      <PlaylistHints playlists={playlistHits} onOpen={(id) => nav.openPlaylist(id)} />
+      {query.trim() && results.length === 0 && playlistHits.length === 0 && <p className="empty">Nenhuma faixa com “{query.trim()}”.</p>}
       <TrackList tracks={results} />
     </div>
   )
@@ -469,18 +470,15 @@ export function Playlists() {
         <p className="empty" role="status">Nenhuma playlist com “{liveQuery.trim()}”.</p>
       )}
       <div className="stack" data-playlist-results={visible.length}>
-        {visible.map((playlist) => {
-          const pending = reviewIds(tracks, playlist.trackIds).length
-          return (
-            <button key={playlist.id} type="button" className="group-row" style={paintStyle(playlistPaint(playlist.name))} onClick={() => nav.openPlaylist(playlist.id)}>
-              <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
-              <span>
-                <strong>{playlist.name}</strong>
-                <em>{playlist.trackIds.length} faixas{pending ? ` · ${pending} para rever` : ''}</em>
-              </span>
-            </button>
-          )
-        })}
+        {visible.map((playlist) => (
+          <button key={playlist.id} type="button" className="group-row" style={paintStyle(playlistPaint(playlist.name))} onClick={() => nav.openPlaylist(playlist.id)}>
+            <Mosaic tracks={orderedTracks(playlist.trackIds, tracks)} />
+            <span>
+              <strong>{playlist.name}</strong>
+              <em>{playlist.trackIds.length} faixas</em>
+            </span>
+          </button>
+        ))}
       </div>
     </div>
   )
@@ -574,7 +572,6 @@ export function Settings() {
   const nav = useNav()
   const [platform, setPlatform] = useState<'celular' | 'tablet' | 'computador'>('celular')
   const [progress, setProgress] = useState('')
-  const review = reviewIds(library.tracks).length
   return (
     <div className="page settings">
       <h1>Ajustes</h1>
@@ -662,7 +659,7 @@ export function Settings() {
       </section>
       <section>
         <h2>Como o som funciona</h2>
-        <p className="hint">O som sai de um áudio da própria página e segue com a tela apagada. Os controles vão para a notificação. O player do YouTube só entra se você pedir, quando o áudio direto falha: aí pode haver anúncio, e a tela apagada pode pausar. Os Escudos do Brave não bloqueiam anúncio dentro desse iframe como bloqueiam em youtube.com. {review} faixas ainda pedem uma olhada na confiança do vídeo.</p>
+        <p className="hint">O som sai de um áudio da própria página e segue com a tela apagada. Os controles vão para a notificação. O player do YouTube só entra se você pedir, quando o áudio direto falha: aí pode haver anúncio, e a tela apagada pode pausar. Os Escudos do Brave não bloqueiam anúncio dentro desse iframe como bloqueiam em youtube.com.</p>
         <p className="hint">Espaço toca e pausa. Setas pulam 10 segundos.</p>
       </section>
       <section>

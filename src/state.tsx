@@ -19,7 +19,7 @@ import { mergePlaylistIds, playlistIdFor, type SpotifyGroup } from './lib/spotif
 import { fetchOEmbed, fetchPlaylistByApi, fetchPlaylistByInstance } from './lib/youtube'
 import { engine, type PlayerPersist } from './player/engine'
 import { pushToast } from './ui/bus'
-import { DEFAULT_SETTINGS, type Playlist, type Settings, type Track, type VideoAlt } from './types'
+import { clearReviewFlags, DEFAULT_SETTINGS, type Playlist, type Settings, type Track, type VideoAlt } from './types'
 
 export type ImportResult = {
   added: number
@@ -107,11 +107,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         ? mergeCatalog(migrated, loaded.playlists, builtin, loaded.catalogRevision)
         : { tracks: migrated, playlists: loaded.playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
       const afterPlays = migratePlays(merged.tracks)
-      const tracks = afterPlays.tracks
+      const afterReview = clearReviewFlags(afterPlays.tracks)
+      const tracks = afterReview.tracks
       const playlists = merged.playlists
       const freshIds = new Set([
         ...dirty.map((track) => track.id),
         ...afterPlays.patched.map((track) => track.id),
+        ...afterReview.patched.map((track) => track.id),
         ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => track.id),
       ])
       const tracksToSave = tracks.filter((track) => freshIds.has(track.id))
@@ -667,6 +669,6 @@ function makeTrack(
     youtubeDurationSec: extra.youtubeDurationSec ?? null,
     officialChannel: extra.officialChannel ?? false,
     spotifyUrl: extra.spotifyUrl ?? '',
-    reviewed: extra.reviewed ?? false,
+    reviewed: extra.reviewed ?? true,
   }
 }

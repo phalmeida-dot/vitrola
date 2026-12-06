@@ -1,4 +1,4 @@
-import { needsReview, type GroupBy, type SortKey, type Track } from '../types'
+import { type GroupBy, type SortKey, type Track } from '../types'
 
 export type TrackFilters = {
   query?: string
@@ -7,9 +7,9 @@ export type TrackFilters = {
   album?: string
   tag?: string
   favorite?: boolean
-  review?: boolean
   plays?: 'top' | 'never'
   ids?: Iterable<string>
+  alsoIds?: Iterable<string>
 }
 
 /** Accent- and case-folded, punctuation turned into spaces (so 1920's and 1920s match). */
@@ -47,12 +47,22 @@ export function filterPlaylists<T extends { name: string }>(playlists: T[], quer
   return playlists.filter((playlist) => matchesQuery(query, playlist.name))
 }
 
+
+export function trackIdsInNamedPlaylists(playlists: Array<{ name: string; trackIds: string[] }>, query: string): Set<string> {
+  const ids = new Set<string>()
+  if (!queryTokens(query).length) return ids
+  for (const playlist of filterPlaylists(playlists, query)) {
+    for (const id of playlist.trackIds) ids.add(id)
+  }
+  return ids
+}
+
 export function filterTracks(tracks: Track[], filters: TrackFilters): Track[] {
   const tokens = queryTokens(filters.query || '')
   const only = filters.ids ? new Set(filters.ids) : null
+  const also = filters.alsoIds ? new Set(filters.alsoIds) : null
   return tracks.filter((track) => {
     if (filters.favorite && !track.favorite) return false
-    if (filters.review && !needsReview(track)) return false
     if (filters.plays === 'top' && track.playCount <= 0) return false
     if (filters.plays === 'never' && track.playCount > 0) return false
     if (only && !only.has(track.id)) return false
@@ -61,6 +71,7 @@ export function filterTracks(tracks: Track[], filters: TrackFilters): Track[] {
     if (filters.album && track.album !== filters.album) return false
     if (filters.tag && !track.tags.includes(filters.tag)) return false
     if (!tokens.length) return true
+    if (also && also.has(track.id)) return true
     return matchesQuery(
       filters.query || '',
       track.title,

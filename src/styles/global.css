@@ -608,3 +608,21 @@ html[data-save-data='1'] .park { width: 160px; height: 90px; }
   .quiet:hover { color: var(--ink); }
   .grip:hover { color: var(--ink); }
 }
+
+.playlist-hints { display: grid; gap: 6px; margin: 8px 0 12px; }
+.playlist-hint {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+}
+.playlist-hint strong { font-size: 14px; font-weight: 600; }
+.playlist-hint em { color: var(--muted); font-style: normal; font-size: 13px; flex: none; }
+.music-filters { margin: 12px 0 0; }

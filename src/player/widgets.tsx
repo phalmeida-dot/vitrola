@@ -5,7 +5,7 @@ import { useLibrary } from '../state'
 import { radioQueue } from '../lib/radio'
 import { relatedArtists } from '../lib/deezer'
 import { LyricsPanel } from './lyrics-panel'
-import { needsReview, qualityName, type Track } from '../types'
+import { qualityName, type Track } from '../types'
 import { Icon } from '../ui/icons'
 import { useNav } from '../ui/nav'
 import { pushToast } from '../ui/bus'
@@ -343,7 +343,6 @@ export function NowPlaying() {
 function IdleDeck() {
   const { tracks, playlists } = useLibrary()
   const nav = useNav()
-  const review = tracks.filter(needsReview).slice(0, 3)
   const picks = tracks.slice(0, 8)
   const ordered = [...playlists].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   return (
@@ -360,16 +359,7 @@ function IdleDeck() {
           <button key={playlist.id} type="button" className="btn-ghost" onClick={() => nav.openPlaylist(playlist.id)}>{playlist.name}</button>
         ))}
       </div>
-      {review.length > 0 && (
-        <div className="idle-list">
-          {review.map((track) => (
-            <button key={track.id} type="button" onClick={() => engine.playIds([track.id], 0)}>
-              <Cover id={track.id} src={track.thumbnail} />
-              <span><strong>{track.title}</strong><em>{track.artist}</em></span>
-            </button>
-          ))}
-        </div>
-      )}
+
     </div>
   )
 }

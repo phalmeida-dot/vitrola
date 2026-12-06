@@ -19,7 +19,7 @@ export type Sheet =
 
 type Layer = { k: 'panel'; panel: Panel } | { k: 'now' } | { k: 'sheet'; sheet: Sheet }
 
-type MusicFocus = { review: boolean; favorite: boolean; plays: 'all' | 'top' | 'never'; playlistId: string }
+type MusicFocus = { favorite: boolean; plays: 'all' | 'top' | 'never' }
 
 type NavValue = {
   tab: Tab
@@ -41,10 +41,8 @@ type NavValue = {
   openFila: () => void
   openExplain: () => void
   confirm: (opts: { title: string; body: string; ok: string; danger?: boolean; run: () => void }) => void
-  showReview: () => void
   showFavorites: () => void
   showPlays: (plays: 'top' | 'never') => void
-  showPlaylist: (playlistId: string) => void
   showAll: () => void
   openCapture: (seed?: string) => void
   openDiscover: () => void
@@ -57,7 +55,7 @@ const NavContext = createContext<NavValue | null>(null)
 export function NavProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<Tab>('home')
   const [layers, setLayers] = useState<Layer[]>([])
-  const [musicFocus, setMusicFocus] = useState<MusicFocus>({ review: false, favorite: false, plays: 'all', playlistId: '' })
+  const [musicFocus, setMusicFocus] = useState<MusicFocus>({ favorite: false, plays: 'all' })
   const [captureSeed, setCaptureSeed] = useState('')
   const layersRef = useRef(layers)
   const skipping = useRef(0)
@@ -127,23 +125,15 @@ export function NavProvider({ children }: { children: ReactNode }) {
     openDiscover: () => push({ k: 'sheet', sheet: { name: 'discover' } }),
     captureSeed,
     confirm: (opts) => push({ k: 'sheet', sheet: { name: 'confirm', ...opts } }),
-    showReview: () => {
-      setMusicFocus({ review: true, favorite: false, plays: 'all', playlistId: '' })
-      goTab('music')
-    },
     showFavorites: () => {
-      setMusicFocus({ review: false, favorite: true, plays: 'all', playlistId: '' })
+      setMusicFocus({ favorite: true, plays: 'all' })
       goTab('music')
     },
     showPlays: (plays) => {
-      setMusicFocus({ review: false, favorite: false, plays, playlistId: '' })
+      setMusicFocus({ favorite: false, plays })
       goTab('music')
     },
-    showPlaylist: (playlistId) => {
-      setMusicFocus({ review: false, favorite: false, plays: 'all', playlistId })
-      goTab('music')
-    },
-    showAll: () => setMusicFocus({ review: false, favorite: false, plays: 'all', playlistId: '' }),
+    showAll: () => setMusicFocus({ favorite: false, plays: 'all' }),
     closeTop: () => {
       if (!layersRef.current.length) return
       history.back()

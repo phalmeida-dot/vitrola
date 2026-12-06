@@ -4,7 +4,7 @@ import { parseImport, toCsv, toJson, toUrlList } from '../src/lib/import-export'
 import { coverCandidates, normalizeThumbnail, parsePlaylistId, parseVideoId, thumbnail } from '../src/lib/ids'
 import { pickAudio, pickTracksFromPlaylistPayload } from '../src/lib/payload'
 import { indexAfterEnd, indexAfterNext, indexAfterPrev, moveItem, shuffledAround } from '../src/lib/queue'
-import { filterPlaylists, filterTracks, matchesQuery, sortTracks } from '../src/lib/search'
+import { filterPlaylists, filterTracks, matchesQuery, sortTracks, trackIdsInNamedPlaylists } from '../src/lib/search'
 import { migratePlays, recordPlay, topHomePlaylists, type PlayStore } from '../src/lib/plays'
 import { sampleTracks } from '../src/lib/sample'
 import biblioteca from '../src/data/biblioteca.json'
@@ -15,7 +15,7 @@ import { radioQueue } from '../src/lib/radio'
 import { sortPlaylist } from '../src/lib/playlist-sort'
 import { instanceOrder, resolveAudio, streamExpiry } from '../src/lib/streams'
 import { formatTime, greeting } from '../src/lib/time'
-import { needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
+import { clearReviewFlags, needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
 import { mergeCatalog, trackFromCatalog } from '../src/lib/catalog'
 import type { Track } from '../src/types'
@@ -563,5 +563,47 @@ describe('playlists da capa e histórico de toques', () => {
     expect(first.patched.map((item) => item.id)).toEqual(['b'])
     const second = migratePlays([track('a', 0), track('b', 0)], store)
     expect(second.tracks.map((item) => item.playCount)).toEqual([2, 5])
+  })
+})
+
+
+describe('filtro de faixas pelo nome da playlist', () => {
+  it('traz as faixas da playlist mesmo quando o título não tem o termo', () => {
+    const tracks = sampleTracks()
+    const playlists = [
+      { name: 'Aline', trackIds: [tracks[1]!.id] },
+      { name: 'Top Sertanejo Clássico', trackIds: [tracks[2]!.id, tracks[3]!.id] },
+    ]
+    const aline = trackIdsInNamedPlaylists(playlists, 'aline')
+    expect([...aline]).toEqual([tracks[1]!.id])
+    expect(filterTracks(tracks, { query: 'aline', alsoIds: aline }).map((track) => track.id)).toEqual([tracks[1]!.id])
+    const sert = trackIdsInNamedPlaylists(playlists, 'top sertanejo')
+    const sertanejoTop = trackIdsInNamedPlaylists(playlists, 'sertanejo top')
+    expect(sert).toEqual(sertanejoTop)
+    expect(filterTracks(tracks, { query: 'top sertanejo', alsoIds: sert }).map((track) => track.id).sort()).toEqual(
+      [tracks[2]!.id, tracks[3]!.id].sort(),
+    )
+  })
+})
+
+describe('limpeza das flags para rever', () => {
+  it('marca como vistas as faixas antigas com confiança média ou baixa e deixa as outras como estão', () => {
+    const tracks = sampleTracks()
+    const flagged = [
+      { ...tracks[0]!, reviewed: false, confidence: 'baixa' as const },
+      { ...tracks[1]!, reviewed: false, confidence: 'media' as const },
+      { ...tracks[2]!, reviewed: false, confidence: 'alta' as const },
+      { ...tracks[3]!, reviewed: true, confidence: 'alta' as const },
+    ]
+    const { tracks: cleaned, patched } = clearReviewFlags(flagged)
+    expect(patched.map((track) => track.id)).toEqual([tracks[0]!.id, tracks[1]!.id])
+    expect(cleaned[0]!.reviewed).toBe(true)
+    expect(cleaned[0]!.confidence).toBe('alta')
+    expect(cleaned[1]!.reviewed).toBe(true)
+    expect(cleaned[1]!.confidence).toBe('alta')
+    expect(cleaned[2]!.reviewed).toBe(false)
+    expect(cleaned[2]!.confidence).toBe('alta')
+    expect(cleaned.every((track) => !needsReview(track))).toBe(true)
+    expect(reviewIds(cleaned)).toEqual([])
   })
 })

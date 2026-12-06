@@ -41,6 +41,18 @@ export function needsReview(track: Track): boolean {
   return !track.reviewed && (track.confidence === 'media' || track.confidence === 'baixa')
 }
 
+/** Wipe leftover "para rever" flags from an older library on this device. */
+export function clearReviewFlags(tracks: Track[]): { tracks: Track[]; patched: Track[] } {
+  const patched: Track[] = []
+  const tracksOut = tracks.map((track) => {
+    if (track.confidence !== 'media' && track.confidence !== 'baixa') return track
+    const next = { ...track, reviewed: true, confidence: 'alta' as const }
+    patched.push(next)
+    return next
+  })
+  return { tracks: tracksOut, patched }
+}
+
 /** Unique videos still marked for review. A repeated video, such as Lanterna dos Afogados, counts once. */
 export function reviewIds(tracks: Track[], only?: Iterable<string>): string[] {
   const byId = new Map(tracks.map((track) => [track.id, track]))

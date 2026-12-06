@@ -2,8 +2,7 @@ import { useRef, useSyncExternalStore } from 'react'
 import { downloadOne, offlineSnapshot, subscribeOffline } from '../lib/offline'
 import { engine } from '../player/engine'
 import { usePlayerField } from '../player/use-player'
-import { useLibrary } from '../state'
-import { needsReview, type Track } from '../types'
+import { type Track } from '../types'
 import { Cover } from './cover'
 import { Icon } from './icons'
 import { useNav } from './nav'
@@ -58,7 +57,6 @@ export function TrackRow({
           </span>
         </span>
       </button>
-      <ReviewChip track={track} />
       {saved ? (
         <span className="saved-mark" title="Áudio guardado neste aparelho"><Icon name="check" /></span>
       ) : (
@@ -73,33 +71,6 @@ export function TrackRow({
       </button>
     </article>
   )
-}
-
-function ReviewChip({ track }: { track: Track }) {
-  const { swapAlternative } = useLibrary()
-  if (!track.alternative) return null
-  if (needsReview(track)) {
-    const label = track.confidence === 'baixa' ? 'Baixa' : 'Média'
-    return (
-      <button
-        type="button"
-        className={`flag flag-${track.confidence}`}
-        onClick={() => swapAlternative(track.id)}
-        aria-label={`Confiança ${label.toLowerCase()}. Toque para usar a alternativa: ${track.alternative.title}`}
-      >
-        <span className="flag-dot" />
-        {label}
-      </button>
-    )
-  }
-  if (track.reviewed) {
-    return (
-      <button type="button" className="flag flag-done" onClick={() => swapAlternative(track.id)} aria-label="Desfazer a troca de vídeo">
-        Desfazer
-      </button>
-    )
-  }
-  return null
 }
 
 export function Bars({ playing }: { playing: boolean }) {
