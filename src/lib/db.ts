@@ -21,7 +21,7 @@ export type PlayerPersist = {
   } | null
 }
 
-type KvValue = Settings | PlayerPersist | boolean | number
+type KvValue = Settings | PlayerPersist | boolean | number | string[]
 
 interface VitrolaSchema extends DBSchema {
   tracks: { key: string; value: Track }
@@ -35,6 +35,7 @@ export type LibrarySnapshot = {
   settings: Settings
   player: PlayerPersist | null
   catalogRevision: number
+  droppedIds: string[]
   persisted: boolean
 }
 
@@ -68,12 +69,13 @@ export async function loadLibrary(): Promise<LibrarySnapshot> {
   await store()
   if (memory) return snapshotFromMemory()
   const db = database!
-  const [tracks, playlists, settings, player, catalogRevision] = await Promise.all([
+  const [tracks, playlists, settings, player, catalogRevision, droppedIds] = await Promise.all([
     db.getAll('tracks'),
     db.getAll('playlists'),
     db.get('kv', 'settings'),
     db.get('kv', 'player'),
     db.get('kv', 'catalogRevision'),
+    db.get('kv', 'droppedIds'),
   ])
   return {
     tracks,
@@ -81,6 +83,7 @@ export async function loadLibrary(): Promise<LibrarySnapshot> {
     settings: isSettings(settings) ? normalizeSettings(settings) : DEFAULT_SETTINGS,
     player: isPlayer(player) ? player : null,
     catalogRevision: typeof catalogRevision === 'number' ? catalogRevision : 0,
+    droppedIds: isIdList(droppedIds) ? droppedIds : [],
     persisted,
   }
 }
@@ -121,6 +124,16 @@ export async function removePlaylistRow(id: string): Promise<void> {
   await database!.delete('playlists', id)
 }
 
+export async function saveDroppedIds(ids: string[]): Promise<void> {
+  await store()
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (memory) {
+    memory.kv.set('droppedIds', unique)
+    return
+  }
+  await database!.put('kv', unique, 'droppedIds')
+}
+
 export async function saveCatalogRevision(revision: number): Promise<void> {
   await store()
   if (memory) {
@@ -155,6 +168,7 @@ export async function clearLibrary(): Promise<void> {
     memory.playlists.clear()
     memory.kv.set('seeded', true)
     memory.kv.delete('player')
+    memory.kv.delete('droppedIds')
     return
   }
   const db = database!
@@ -162,6 +176,7 @@ export async function clearLibrary(): Promise<void> {
   await tx.objectStore('tracks').clear()
   await tx.objectStore('playlists').clear()
   await tx.objectStore('kv').delete('player')
+  await tx.objectStore('kv').delete('droppedIds')
   await tx.objectStore('kv').put(true, 'seeded')
   await tx.done
 }
@@ -176,8 +191,13 @@ function snapshotFromMemory(): LibrarySnapshot {
       : DEFAULT_SETTINGS,
     player: isPlayer(memory!.kv.get('player')) ? (memory!.kv.get('player') as PlayerPersist) : null,
     catalogRevision: typeof revision === 'number' ? revision : 0,
+    droppedIds: isIdList(memory!.kv.get('droppedIds')) ? (memory!.kv.get('droppedIds') as string[]) : [],
     persisted,
   }
+}
+
+function isIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
 function isSettings(value: unknown): value is Settings {

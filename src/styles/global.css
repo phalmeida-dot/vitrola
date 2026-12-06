@@ -357,6 +357,9 @@ html[data-save-data='1'] .art-window.show-video .yt-slot { width: 160px; height:
 .idle h2 { font-family: var(--serif); font-size: 32px; margin: 0; }
 .idle p { margin: 0; color: color-mix(in srgb, white 75%, transparent); }
 .idle-actions, .idle-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.idle-actions { flex-direction: column; align-items: stretch; }
+.idle-actions .btn-ghost { max-width: 100%; min-width: 0; justify-content: flex-start; }
+.idle-action-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .idle-list { display: grid; }
 .idle-list button { display: flex; gap: 10px; align-items: center; text-align: left; min-height: 56px; color: inherit; }
 .idle-list img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; }

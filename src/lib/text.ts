@@ -54,3 +54,17 @@ export function splitTitle(rawTitle: string, rawAuthor: string): { title: string
     artist: author || 'Artista desconhecido',
   }
 }
+
+/** Conservative cleanup for deduping: remaster / official video / lyric / HD tags only. */
+const TRAILING_JUNK =
+  /(?:\s*[-–—:,]+\s*|\s+)(?:\(\s*)?(?:\d{2,4}\s+)?(?:remaster(?:ed)?(?:\s*\d{2,4})?|official(?:\s+music)?\s+video|official\s+audio|official\s+lyric\s+video|lyric(?:s)?(?:\s+video)?|visuali[sz]er|video\s+oficial|clipe\s+oficial|a?udio\s+oficial|(?:official\s+)?(?:4k|1080p|720p|hd|hq))\b(?:\s*\))?$/i
+
+export function canonicalTitle(title: string): string {
+  let out = stripJunk(title)
+  for (let i = 0; i < 4; i++) {
+    const next = out.replace(TRAILING_JUNK, '').replace(/\s+/g, ' ').trim().replace(/[-–—:,.(]+$/g, '').trim()
+    if (next === out) break
+    out = next
+  }
+  return out
+}

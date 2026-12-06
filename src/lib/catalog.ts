@@ -2,7 +2,7 @@ import type { Playlist, Track } from '../types'
 import { thumbnail, watchUrl } from './ids'
 import { mergePlaylistIds, playlistIdFor } from './spotify'
 
-export const CATALOG_REVISION = 2
+export const CATALOG_REVISION = 3
 
 export type CatalogTrack = {
   id: string
@@ -66,16 +66,23 @@ export function trackFromCatalog(row: CatalogTrack, addedAt: number): Track {
 }
 
 /** Add catalog tracks and playlist entries that this device does not already have. Never overwrites a local edit. */
-export function mergeCatalog(tracks: Track[], playlists: Playlist[], catalog: Catalog, currentRevision = 0): CatalogMerge {
+export function mergeCatalog(
+  tracks: Track[],
+  playlists: Playlist[],
+  catalog: Catalog,
+  currentRevision = 0,
+  skipIds?: Iterable<string>,
+): CatalogMerge {
   if (!catalog?.tracks?.length) {
     return { tracks, playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
   }
   const now = Date.now()
   const have = new Set(tracks.map((track) => track.id))
+  const skip = new Set(skipIds ?? [])
   const nextTracks = tracks.slice()
   let addedTracks = 0
   for (const row of catalog.tracks) {
-    if (!row.id || have.has(row.id)) continue
+    if (!row.id || have.has(row.id) || skip.has(row.id)) continue
     nextTracks.push(trackFromCatalog(row, now))
     have.add(row.id)
     addedTracks += 1

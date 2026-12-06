@@ -71,6 +71,13 @@ export function migratePlays(tracks: Track[], store: PlayStore = defaultPlayStor
   return { tracks: tracksOut, patched }
 }
 
+export function forgetPlay(id: string, store: PlayStore = defaultPlayStore()): void {
+  const plays = readPlays(store)
+  if (!(id in plays)) return
+  delete plays[id]
+  writePlays(plays, store)
+}
+
 export function recordPlay(id: string, count: number, lastPlayedAt: number, store: PlayStore = defaultPlayStore()): void {
   const plays = readPlays(store)
   if (count > 0) plays[id] = { count, lastPlayedAt }

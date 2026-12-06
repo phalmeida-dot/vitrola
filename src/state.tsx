@@ -3,6 +3,7 @@ import {
   clearLibrary,
   loadLibrary,
   saveCatalogRevision,
+  saveDroppedIds,
   removePlaylistRow,
   removeTrackRow,
   savePlayer,
@@ -13,7 +14,8 @@ import {
 import { downloadText, parseImport, toCsv, toJson, toUrlList, type LooseTrack } from './lib/import-export'
 import { libraryFilename, shareOrDownload } from './lib/share-file'
 import { CATALOG_REVISION, mergeCatalog, type Catalog } from './lib/catalog'
-import { migratePlays, recordPlay } from './lib/plays'
+import { mergeDuplicates, remapPlayerIds } from './lib/dedupe'
+import { forgetPlay, migratePlays, recordPlay } from './lib/plays'
 import { normalizeThumbnail, parseVideoId, thumbnail, watchUrl } from './lib/ids'
 import { mergePlaylistIds, playlistIdFor, type SpotifyGroup } from './lib/spotify'
 import { fetchOEmbed, fetchPlaylistByApi, fetchPlaylistByInstance } from './lib/youtube'
@@ -104,24 +106,44 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const dirty = migrated.filter((track, index) => track !== loaded.tracks[index])
       const builtin = await loadBuiltinCatalog()
       const merged = builtin
-        ? mergeCatalog(migrated, loaded.playlists, builtin, loaded.catalogRevision)
+        ? mergeCatalog(migrated, loaded.playlists, builtin, loaded.catalogRevision, loaded.droppedIds)
         : { tracks: migrated, playlists: loaded.playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
       const afterPlays = migratePlays(merged.tracks)
       const afterReview = clearReviewFlags(afterPlays.tracks)
-      const tracks = afterReview.tracks
-      const playlists = merged.playlists
+      const deduped = mergeDuplicates(afterReview.tracks, merged.playlists)
+      const tracks = deduped.tracks
+      const playlists = deduped.playlists
       const freshIds = new Set([
         ...dirty.map((track) => track.id),
         ...afterPlays.patched.map((track) => track.id),
         ...afterReview.patched.map((track) => track.id),
         ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => track.id),
+        ...tracks.filter((track) => deduped.alias.size && afterReview.tracks.some((item) => item.id === track.id && item !== track)).map((track) => track.id),
       ])
       const tracksToSave = tracks.filter((track) => freshIds.has(track.id))
-      if (tracksToSave.length || merged.addedTracks || merged.addedPlaylistSongs) {
+      const playlistsChanged = deduped.mergedTracks > 0 || merged.addedTracks || merged.addedPlaylistSongs
+      if (tracksToSave.length || playlistsChanged || deduped.droppedIds.length) {
         await Promise.all([
           ...tracksToSave.map((track) => saveTrack(track)),
-          ...(merged.addedTracks || merged.addedPlaylistSongs ? playlists.map((playlist) => savePlaylist(playlist)) : []),
+          ...(playlistsChanged ? playlists.map((playlist) => savePlaylist(playlist)) : []),
+          ...deduped.droppedIds.map((id) => removeTrackRow(id)),
         ])
+      }
+      if (deduped.droppedIds.length) {
+        const dropped = [...new Set([...loaded.droppedIds, ...deduped.droppedIds])]
+        await saveDroppedIds(dropped)
+        for (const [loser, winner] of deduped.alias) {
+          const kept = tracks.find((track) => track.id === winner)
+          if (kept && (kept.playCount || 0) > 0) recordPlay(winner, kept.playCount, kept.lastPlayedAt || Date.now())
+          forgetPlay(loser)
+        }
+        if (loaded.player) {
+          const remapped = remapPlayerIds(loaded.player, deduped.alias)
+          if (remapped !== loaded.player) {
+            loaded.player = remapped
+            await savePlayer(remapped)
+          }
+        }
       }
       if (merged.applied) await saveCatalogRevision(CATALOG_REVISION)
       tracksRef.current = tracks

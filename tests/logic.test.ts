@@ -18,6 +18,8 @@ import { formatTime, greeting } from '../src/lib/time'
 import { clearReviewFlags, needsReview, normalizeSettings, qualityName, reviewIds } from '../src/types'
 import { shouldPromptHandoff, watchChunk } from '../src/lib/youtube-handoff'
 import { mergeCatalog, trackFromCatalog } from '../src/lib/catalog'
+import { dedupeKey, mergeDuplicates } from '../src/lib/dedupe'
+import { canonicalTitle } from '../src/lib/text'
 import type { Track } from '../src/types'
 
 describe('links do YouTube', () => {
@@ -605,5 +607,45 @@ describe('limpeza das flags para rever', () => {
     expect(cleaned[2]!.confidence).toBe('alta')
     expect(cleaned.every((track) => !needsReview(track))).toBe(true)
     expect(reviewIds(cleaned)).toEqual([])
+  })
+})
+
+
+describe('deduplicação da discoteca', () => {
+  it('ignora só tags de remaster, clipe oficial, letra e HD, e não mistura rádio ou ao vivo', () => {
+    expect(canonicalTitle('Roundabout - 2008 Remaster')).toBe('Roundabout')
+    expect(canonicalTitle('Starman (2012 Remaster)')).toBe('Starman')
+    expect(canonicalTitle('Take On Me (Official Video)')).toBe('Take On Me')
+    expect(canonicalTitle('Africa (Lyric Video) [HD]')).toBe('Africa')
+    expect(canonicalTitle('Take On Me - Radio Edit')).toBe('Take On Me - Radio Edit')
+    expect(canonicalTitle('Linda Juventude (Ao Vivo)')).toBe('Linda Juventude (Ao Vivo)')
+    expect(dedupeKey('14 Bis', 'Linda Juventude')).toBe(dedupeKey('14 bis', 'Linda Juventude (Official Video)'))
+  })
+
+  it('junta Linda Juventude no vídeo oficial e remapeia playlists, favoritas e toques', () => {
+    const official = { ...sampleTracks()[0]!, id: 'h5SBsQBIixM', title: 'Linda Juventude', artist: '14 Bis', album: 'Além Paraíso', officialChannel: true, favorite: false, playCount: 0, lastPlayedAt: null, youtubeChannel: '14 Bis - Topic' }
+    const copy = { ...sampleTracks()[1]!, id: 'QsZ505ZRYmw', title: 'Linda Juventude', artist: '14 Bis', album: 'Além Paraíso', officialChannel: false, favorite: true, playCount: 3, lastPlayedAt: 10, youtubeChannel: 'Flavio Venturini Oficial', spotifyUrl: 'https://open.spotify.com/track/x' }
+    const lists = [
+      { id: 'a', name: 'Aline', trackIds: ['h5SBsQBIixM', 'other'] },
+      { id: 'b', name: 'Mistas', trackIds: ['QsZ505ZRYmw', 'h5SBsQBIixM'] },
+    ]
+    const result = mergeDuplicates([official, copy], lists)
+    expect(result.mergedTracks).toBe(1)
+    expect(result.tracks).toHaveLength(1)
+    expect(result.tracks[0]!.id).toBe('QsZ505ZRYmw')
+    expect(result.tracks[0]!.favorite).toBe(true)
+    expect(result.tracks[0]!.playCount).toBe(3)
+    expect(result.tracks[0]!.spotifyUrl).toBe('https://open.spotify.com/track/x')
+    expect(result.playlists[0]!.trackIds).toEqual(['h5SBsQBIixM', 'other'].map((id) => (id === 'h5SBsQBIixM' ? 'QsZ505ZRYmw' : id)))
+    expect(result.playlists[1]!.trackIds).toEqual(['QsZ505ZRYmw'])
+    expect(result.droppedIds).toEqual(['h5SBsQBIixM'])
+  })
+
+  it('sem histórico prefere o canal oficial e a faixa que está em mais playlists', () => {
+    const official = { id: 'off1', title: 'Africa', artist: 'TOTO', officialChannel: true, playCount: 0, favorite: false, youtubeChannel: 'TotoVEVO' }
+    const fan = { id: 'fan1', title: 'Africa', artist: 'TOTO', officialChannel: false, playCount: 0, favorite: false, youtubeChannel: 'Nielson Lucas' }
+    const result = mergeDuplicates([fan, official], [{ trackIds: ['off1', 'fan1'] }, { trackIds: ['off1'] }])
+    expect(result.tracks.map((track) => track.id)).toEqual(['off1'])
+    expect(result.droppedIds).toEqual(['fan1'])
   })
 })

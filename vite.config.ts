@@ -55,7 +55,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'vitrola-v9',
+          cacheId: 'vitrola-v10',
           clientsClaim: true,
           skipWaiting: true,
           cleanupOutdatedCaches: true,

@@ -3,6 +3,7 @@ import { accentFromId, accentFromImage, inkFor } from '../lib/color'
 import { formatTime } from '../lib/time'
 import { useLibrary } from '../state'
 import { radioQueue } from '../lib/radio'
+import { topHomePlaylists } from '../lib/plays'
 import { relatedArtists } from '../lib/deezer'
 import { LyricsPanel } from './lyrics-panel'
 import { qualityName, type Track } from '../types'
@@ -344,7 +345,7 @@ function IdleDeck() {
   const { tracks, playlists } = useLibrary()
   const nav = useNav()
   const picks = tracks.slice(0, 8)
-  const ordered = [...playlists].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  const featured = topHomePlaylists(playlists, tracks, 3)
   return (
     <div className="idle">
       <div className="idle-mosaic" aria-hidden="true">
@@ -355,8 +356,10 @@ function IdleDeck() {
       <h2>Pronto para tocar</h2>
       <p>Abra uma playlist ou uma faixa para começar.</p>
       <div className="idle-actions">
-        {ordered.slice(0, 2).map((playlist) => (
-          <button key={playlist.id} type="button" className="btn-ghost" onClick={() => nav.openPlaylist(playlist.id)}>{playlist.name}</button>
+        {featured.map((playlist) => (
+          <button key={playlist.id} type="button" className="btn-ghost" title={playlist.name} onClick={() => nav.openPlaylist(playlist.id)}>
+            <span className="idle-action-name">{playlist.name}</span>
+          </button>
         ))}
       </div>
 
