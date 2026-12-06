@@ -55,7 +55,19 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
 .app { min-height: 100dvh; }
 .main { padding: 8px 16px 148px; }
 .topbar, .side { display: flex; align-items: center; }
-.topbar { gap: 8px; padding: 12px 16px 0; position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(16px); }
+.maincol { position: relative; isolation: isolate; }
+.topbar {
+  gap: 8px;
+  padding: 12px 16px;
+  position: sticky;
+  top: 0;
+  z-index: 16;
+  background:
+    radial-gradient(720px 380px at -10% -10%, color-mix(in srgb, #6d5efc 32%, transparent), transparent 62%),
+    radial-gradient(640px 360px at 110% 0%, color-mix(in srgb, #ff4d6d 28%, transparent), transparent 60%),
+    var(--bg);
+}
+
 .top-title { font-family: var(--serif); font-size: 18px; }
 .phone-gear { margin-left: auto; }
 .brand { display: flex; align-items: center; gap: 8px; font-family: var(--serif); font-weight: 560; font-size: 22px; letter-spacing: -0.03em; }
@@ -68,7 +80,7 @@ button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent
   letter-spacing: -0.03em;
   margin: 0;
 }
-.page h1 { font-size: clamp(32px, 8vw, 48px); line-height: 1.02; }
+.page h1 { font-size: clamp(32px, 8vw, 48px); line-height: 1.15; margin: 0 0 18px; }
 .page h2 { font-family: var(--serif); font-size: 22px; margin: 0; font-weight: 560; }
 .kicker { margin: 8px 0 0; color: var(--gold); font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
 .lede, .hint, .footnote, .muted, .track-sub, .cover-card em, .group-row em, .playlist-card em { color: var(--muted); }
@@ -141,8 +153,18 @@ select { background: transparent; border: 0; font-size: 16px; }
 
 section .playlist-grid { margin-top: 8px; }
 .see-all-playlists { margin-top: 12px; }
-.playlist-search { position: relative; margin: 0 0 14px; }
-.playlist-search .field { padding-right: 48px; }
+.playlist-search { position: relative; margin: 0 0 12px; }
+.playlist-search .field { padding-left: 44px; padding-right: 48px; }
+.playlist-search .search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  pointer-events: none;
+}
 .search-clear {
   position: absolute;
   right: 4px;
@@ -153,10 +175,45 @@ section .playlist-grid { margin-top: 8px; }
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 24px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
 }
+.search-clear svg { width: 18px; height: 18px; }
 .search-clear:hover { color: var(--ink); }
+.playlist-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin: 0 0 16px;
+  padding: 0 10px 0 6px;
+  border-radius: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 14px;
+}
+.playlist-add svg { width: 18px; height: 18px; }
+.playlist-add:hover, .playlist-add:focus-visible { color: var(--ink); background: var(--bg-elev); }
+.playlist-create {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin: 0 0 16px;
+}
+.playlist-create .field {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
+}
+.playlist-create .btn-primary,
+.playlist-create .btn-ghost {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+}
 .stack { display: grid; }
 .group-row { display: flex; gap: 12px; align-items: center; padding: 10px; width: 100%; }
 .group-row img, .cover-card img, .track-art img, .mini img { width: 100%; height: 100%; object-fit: cover; }
@@ -386,6 +443,7 @@ html[data-save-data='1'] .park { width: 160px; height: 90px; }
   .mini { left: 100px; bottom: 16px; }
   .main { padding-bottom: 120px; }
   .phone-brand, .phone-gear { display: none; }
+  .topbar:not(:has(.top-title)):not(:has(.icon-btn:not(.phone-gear))) { display: none; }
 }
 
 @media (min-width: 1000px) {

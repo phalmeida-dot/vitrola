@@ -77,10 +77,10 @@ if (!home.seeAll) fail('faltou Ver todas as playlists')
 await page.screenshot({ path: `${shotDir}/local_390_home_top3.png`, fullPage: false })
 
 await page.evaluate(() => document.querySelector('.section-head [data-action="all-playlists"]')?.click())
-await page.waitForSelector('input[aria-label="Buscar playlists"]', { timeout: 8000 })
+await page.waitForSelector('input[aria-label="Buscar playlist"]', { timeout: 8000 })
 
 async function searchPlaylists(query) {
-  const input = await page.$('input[aria-label="Buscar playlists"]')
+  const input = await page.$('input[aria-label="Buscar playlist"]')
   await input.click({ clickCount: 3 })
   if (query) await input.type(query, { delay: 20 })
   else await page.click('button[aria-label="Limpar busca"]').catch(async () => {
@@ -89,7 +89,7 @@ async function searchPlaylists(query) {
   })
   await page.waitForFunction(
     (expected) => {
-      const field = document.querySelector('input[aria-label="Buscar playlists"]')
+      const field = document.querySelector('input[aria-label="Buscar playlist"]')
       if (!field || field.value !== expected) return false
       if (!expected.trim()) return document.querySelectorAll('.group-row').length > 10
       return true

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { parsePlaylistId, parseVideoId } from './lib/ids'
 import { fetchOEmbed } from './lib/youtube'
 import { relatedArtists } from './lib/deezer'
@@ -400,36 +400,71 @@ export function Playlists() {
   const nav = useNav()
   const [name, setName] = useState('')
   const [query, setQuery] = useState('')
+  const [creating, setCreating] = useState(false)
+  const nameRef = useRef<HTMLInputElement>(null)
   const liveQuery = useLiveQuery(query)
   const visible = useMemo(
     () => filterPlaylists(sortPlaylists(playlists), liveQuery),
     [playlists, liveQuery],
   )
   const searching = queryTokens(liveQuery).length > 0
+  useEffect(() => {
+    if (creating) nameRef.current?.focus()
+  }, [creating])
+  function closeCreate() {
+    setCreating(false)
+    setName('')
+  }
   return (
-    <div className="page">
+    <div className="page listas-page">
       <h1>Playlists</h1>
       <div className="playlist-search">
+        <Icon name="search" className="search-icon" />
         <input
           className="field"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar playlists"
-          aria-label="Buscar playlists"
+          placeholder="Buscar playlist"
+          aria-label="Buscar playlist"
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
         />
         {query ? (
           <button type="button" className="search-clear" aria-label="Limpar busca" onClick={() => setQuery('')}>
-            ×
+            <Icon name="close" />
           </button>
         ) : null}
       </div>
-      <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const id = createPlaylist(name); if (id) { setName(''); nav.openPlaylist(id) } }}>
-        <input className="field" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nova playlist" aria-label="Nome da playlist" />
-        <button type="submit" className="btn-primary" disabled={!name.trim()}>Criar</button>
-      </form>
+      {creating ? (
+        <form
+          className="playlist-create"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const id = createPlaylist(name)
+            if (id) {
+              closeCreate()
+              nav.openPlaylist(id)
+            }
+          }}
+        >
+          <input
+            ref={nameRef}
+            className="field"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Escape') closeCreate() }}
+            placeholder="Nome da playlist"
+            aria-label="Nome da playlist"
+          />
+          <button type="submit" className="btn-primary" disabled={!name.trim()}>Criar</button>
+          <button type="button" className="btn-ghost" onClick={closeCreate}>Cancelar</button>
+        </form>
+      ) : (
+        <button type="button" className="playlist-add" onClick={() => setCreating(true)}>
+          <Icon name="plus" /> Nova playlist
+        </button>
+      )}
       {searching && visible.length === 0 && (
         <p className="empty" role="status">Nenhuma playlist com “{liveQuery.trim()}”.</p>
       )}
