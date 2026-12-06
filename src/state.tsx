@@ -108,13 +108,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const tracks = merged.tracks
       const playlists = merged.playlists
       if (dirty.length || merged.addedTracks || merged.addedPlaylistSongs) {
-        void Promise.all([
+        await Promise.all([
           ...dirty.map((track) => saveTrack(track)),
           ...tracks.filter((track) => !loaded.tracks.some((item) => item.id === track.id)).map((track) => saveTrack(track)),
           ...playlists.map((playlist) => savePlaylist(playlist)),
         ])
       }
-      if (merged.applied) void saveCatalogRevision(CATALOG_REVISION)
+      if (merged.applied) await saveCatalogRevision(CATALOG_REVISION)
       tracksRef.current = tracks
       playlistsRef.current = playlists
       settingsRef.current = loaded.settings

@@ -67,7 +67,7 @@ export function trackFromCatalog(row: CatalogTrack, addedAt: number): Track {
 
 /** Add catalog tracks and playlist entries that this device does not already have. Never overwrites a local edit. */
 export function mergeCatalog(tracks: Track[], playlists: Playlist[], catalog: Catalog, currentRevision = 0): CatalogMerge {
-  if (!catalog?.tracks?.length || currentRevision >= catalog.revision) {
+  if (!catalog?.tracks?.length) {
     return { tracks, playlists, addedTracks: 0, addedPlaylistSongs: 0, applied: false }
   }
   const now = Date.now()
